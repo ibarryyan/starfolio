@@ -6,7 +6,7 @@ const props = defineProps({
   repo: { type: Object, required: true },
   index: { type: Number, default: 0 },
 })
-const emit = defineEmits(['tag', 'note', 'delete', 'hover', 'leave'])
+const emit = defineEmits(['tag', 'note', 'delete', 'hover', 'leave', 'category'])
 
 const category = computed(() => categoryMeta(props.repo.category))
 const seat = computed(() => String(props.index + 1).padStart(2, '0'))
@@ -24,6 +24,18 @@ function onMove(e) {
 }
 </script>
 
+<style scoped>
+.badge.cat.btn-cat {
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast),
+    background var(--dur-fast);
+}
+.badge.cat.btn-cat:hover {
+  filter: brightness(1.25);
+}
+</style>
+
 <template>
   <article class="repo-card" :class="{ unstarred: !repo.starred }" :style="{ '--i': Math.min(index, 14) }"
     @mouseenter="onEnter" @mouseleave="emit('leave')" @mousemove="onMove">
@@ -39,6 +51,14 @@ function onMove(e) {
           target="_blank" rel="noopener">{{ repo.name }}</a>
       </div>
       <div class="card-actions">
+        <button class="icon-btn" title="设置分类" aria-label="设置分类" @click="emit('category')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+            <rect x="14" y="14" width="7" height="7" rx="1" />
+          </svg>
+        </button>
         <button class="icon-btn" title="设置标签" aria-label="设置标签" @click="emit('tag')">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
@@ -61,10 +81,11 @@ function onMove(e) {
     </div>
 
     <div v-if="category || !repo.starred || repo.archived || repo.is_fork" class="repo-badges">
-      <span v-if="category" class="badge cat"
-        :style="{ color: category.color, borderColor: category.color + '66', background: category.color + '14' }">
+      <button v-if="category" class="badge cat btn-cat"
+        :style="{ color: category.color, borderColor: category.color + '66', background: category.color + '14' }"
+        title="点击修改分类" @click="emit('category')">
         {{ category.name }}
-      </span>
+      </button>
       <span v-if="!repo.starred" class="badge warn">已取消 Star</span>
       <span v-if="repo.archived" class="badge">Archived</span>
       <span v-if="repo.is_fork" class="badge">Fork</span>

@@ -10,6 +10,7 @@ import RepoSummaryCard from './components/RepoSummaryCard.vue'
 import TickerNum from './components/TickerNum.vue'
 import TagDialog from './components/TagDialog.vue'
 import NoteDialog from './components/NoteDialog.vue'
+import CategoryDialog from './components/CategoryDialog.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 
 // ── session ──────────────────────────────────────────────────────────
@@ -51,6 +52,7 @@ let hideTimer = 0
 
 const tagDialog = ref({ open: false, repo: null })
 const noteDialog = ref({ open: false, repo: null })
+const categoryDialog = ref({ open: false, repo: null })
 const confirmState = ref({ open: false, title: '', message: '', confirmText: '确认', danger: true, action: null })
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
@@ -144,6 +146,7 @@ async function onMountedInit() {
 function onKeydown(e) {
   if (e.key !== 'Escape') return
   if (confirmState.value.open) confirmState.value.open = false
+  else if (categoryDialog.value.open) categoryDialog.value.open = false
   else if (noteDialog.value.open) noteDialog.value.open = false
   else if (tagDialog.value.open) tagDialog.value.open = false
   else hideHoverNow()
@@ -311,10 +314,44 @@ async function saveNote(note) {
   const repo = noteDialog.value.repo
   dialogBusy.value = true
   try {
-    await endpoints.patchRepo(repo.id, note)
+    await endpoints.patchRepo(repo.id, { note })
     noteDialog.value.open = false
     await loadRepos()
     notify('备注已保存')
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    dialogBusy.value = false
+  }
+}
+
+function openCategory(repo) { categoryDialog.value = { open: true, repo } }
+
+async function saveCategory(slug) {
+  const repo = categoryDialog.value.repo
+  if (!repo) return
+  dialogBusy.value = true
+  try {
+    await endpoints.patchRepo(repo.id, { category: slug })
+    categoryDialog.value.open = false
+    await refresh()
+    notify('分类已更新')
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    dialogBusy.value = false
+  }
+}
+
+async function clearCategory() {
+  const repo = categoryDialog.value.repo
+  if (!repo) return
+  dialogBusy.value = true
+  try {
+    await endpoints.patchRepo(repo.id, { category: '' })
+    categoryDialog.value.open = false
+    await refresh()
+    notify('已清除分类，可再次 AI 归类')
   } catch (e) {
     notify(e.message, 'error')
   } finally {
@@ -423,6 +460,7 @@ function deleteRepo(repo) {
         <div v-else class="repo-grid">
           <RepoCard v-for="(repo, i) in repos" :key="repo.id" :repo="repo" :index="i"
             @tag="openTagDialog(repo)" @note="openNote(repo)" @delete="deleteRepo(repo)"
+            @category="openCategory(repo)"
             @hover="onRepoHover" @leave="onRepoLeave" />
         </div>
 
@@ -442,6 +480,9 @@ function deleteRepo(repo) {
 
     <NoteDialog :open="noteDialog.open" :repo="noteDialog.repo" :busy="dialogBusy"
       @close="noteDialog.open = false" @save="saveNote" />
+
+    <CategoryDialog :open="categoryDialog.open" :repo="categoryDialog.repo" :busy="dialogBusy"
+      @close="categoryDialog.open = false" @save="saveCategory" @clear="clearCategory" />
 
     <ConfirmDialog :open="confirmState.open" :title="confirmState.title" :message="confirmState.message"
       :confirm-text="confirmState.confirmText" :danger="confirmState.danger"

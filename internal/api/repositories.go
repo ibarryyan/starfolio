@@ -1,12 +1,16 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
+	"starfolio/internal/ai"
 	"starfolio/internal/store"
+
+	"gorm.io/gorm"
 )
 
 // syncRepos pulls all stars of the logged-in account and merges them locally.
@@ -90,16 +94,28 @@ func (s *Server) updateRepo(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Both fields are optional. Absent (null) leaves a field untouched; note
+	// may be set to "", category must be "" or one of the closed slugs.
 	var body struct {
-		Note string `json:"note"`
+		Note     *string `json:"note"`
+		Category *string `json:"category"`
 	}
 	if err := bindJSON(r, &body); err != nil {
 		recordErr(r, err)
 		fail(w, http.StatusBadRequest, "invalid json body")
 		return
 	}
-	if err := s.Store.UpdateRepo(sessionFrom(r).User.ID, id, body.Note); err != nil {
-		s.internalErr(w, r, "更新备注失败", err)
+	if body.Category != nil && *body.Category != "" && !ai.ValidCategory(*body.Category) {
+		fail(w, http.StatusBadRequest, "未知的分类，请使用 GET /api/categories 返回的固定分类")
+		return
+	}
+	if err := s.Store.UpdateRepoFields(sessionFrom(r).User.ID, id, body.Note, body.Category); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			recordErr(r, err)
+			fail(w, http.StatusNotFound, "仓库不存在")
+			return
+		}
+		s.internalErr(w, r, "更新失败", err)
 		return
 	}
 	ok(w, map[string]bool{"ok": true})

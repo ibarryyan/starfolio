@@ -146,11 +146,38 @@ func (s *Store) GetRepo(userID, id uint) (*Repository, error) {
 	return &repo, nil
 }
 
-// UpdateRepo edits only the user-owned note field.
-func (s *Store) UpdateRepo(userID, id uint, note string) error {
+// UpdateRepoFields edits user-owned fields: note and the AI category. A nil
+// pointer leaves the field untouched; an empty category clears it, which also
+// puts the repo back into the AI classification queue.
+func (s *Store) UpdateRepoFields(userID, id uint, note, category *string) error {
+	update := map[string]any{}
+	if note != nil {
+		update["note"] = *note
+	}
+	if category != nil {
+		update["category"] = *category
+	}
+
+	// Ownership is checked with an explicit lookup instead of RowsAffected:
+	// MySQL reports 0 affected rows when an UPDATE writes identical values
+	// (unless CLIENT_FOUND_ROWS is on), which would turn a harmless re-save
+	// into a bogus 404. This also gives an empty-payload PATCH a 404 for a
+	// repo that does not exist or belongs to someone else.
+	var count int64
+	if err := s.DB.Model(&Repository{}).
+		Where("id = ? AND user_id = ?", id, userID).
+		Count(&count).Error; err != nil {
+		return err
+	}
+	if count == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	if len(update) == 0 {
+		return nil
+	}
 	return s.DB.Model(&Repository{}).
 		Where("id = ? AND user_id = ?", id, userID).
-		Update("note", note).Error
+		Updates(update).Error
 }
 
 // DeleteRepo removes one repository and its tag links.

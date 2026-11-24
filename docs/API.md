@@ -172,16 +172,25 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
 
 ### `PATCH /api/repositories/{id}`
 
-更新个人备注。
+更新用户自有字段：个人备注与分类。两个字段都**可选**，只传要改的。
 
-```json
-// 请求
+```jsonc
+// 只改备注
 { "note": "下次重构参考这个实现" }
+// 只改分类（slug 必须来自 GET /api/categories 的固定集合）
+{ "category": "backend" }
+// 两个字段一起改
+{ "note": "...", "category": "tools" }
 // 响应
 { "data": { "ok": true } }
 ```
 
-传空字符串可清空备注。
+| 字段 | 规则 |
+| --- | --- |
+| `note` | 缺省（`null` / 不传）则不动；传空字符串清空备注 |
+| `category` | 缺省则不动；传空字符串**清除分类**（仓库回到「待分类」，可再次被 AI 归类）；传非空 slug 必须属于固定 11 类，否则 `400` |
+
+仓库不存在或不属于当前用户时返回 `404`。
 
 ### `DELETE /api/repositories/{id}`
 

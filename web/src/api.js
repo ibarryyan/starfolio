@@ -27,8 +27,8 @@ export const endpoints = {
   sync: () => api('/api/repositories/sync', { method: 'POST' }),
   languages: () => api('/api/repositories/languages'),
   repos: (params) => api(`/api/repositories?${new URLSearchParams(params)}`),
-  patchRepo: (id, note) =>
-    api(`/api/repositories/${id}`, { method: 'PATCH', body: JSON.stringify({ note }) }),
+  patchRepo: (id, payload) =>
+    api(`/api/repositories/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteRepo: (id) => api(`/api/repositories/${id}`, { method: 'DELETE' }),
   setRepoTags: (id, tagIds) =>
     api(`/api/repositories/${id}/tags`, { method: 'PUT', body: JSON.stringify({ tag_ids: tagIds }) }),
