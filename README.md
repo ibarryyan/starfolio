@@ -1,12 +1,58 @@
-# Starfolio · 星集
+<div align="center">
 
-> 把散落在 GitHub 里的 Star，收进一座属于你自己的星图。
+<img src="docs/favicon.png" alt="Starfolio logo" width="120" height="120">
+
+<h1>Starfolio · 星集</h1>
+
+<p><b>把散落在 GitHub 里的 Star，收进一座属于你自己的星图。</b></p>
+
+<a href="https://starfolio.yantongxue.work/"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-starfolio.yantongxue.work-6f5cf0?style=for-the-badge&logo=rocket&logoColor=white" alt="在线体验"></a>
+
+<br>
+
+<a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white" alt="Go"></a>
+<a href="https://vuejs.org/"><img src="https://img.shields.io/badge/Vue-3-42B883?logo=vue.js&logoColor=white" alt="Vue 3"></a>
+<a href="https://sqlite.org/"><img src="https://img.shields.io/badge/SQLite-%E7%BA%AF%20Go%20%E9%A9%B1%E5%8A%A8-003B57?logo=sqlite&logoColor=white" alt="SQLite"></a>
+<a href="docs/DEPLOYMENT.md"><img src="https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white" alt="Docker"></a>
+<a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow" alt="MIT License"></a>
+
+</div>
 
 一个自托管的 GitHub Stars 管理工具：配置好 OAuth App 后登录，一键拉取账号下的**全部** Star 仓库，之后可以分类、搜索、备注、删除。默认使用 SQLite，一个二进制 + 一个前端目录就能跑起来。
+
+> 🚀 **不想自己部署？** 直接访问 **[starfolio.yantongxue.work](https://starfolio.yantongxue.work/)**，用 GitHub 账号登录即可开始整理你的星集。
 
 **名字由来**：Star（GitHub Star）+ Portfolio（收藏集）→ *Starfolio*，中文名「星集」。前身项目叫 `easy-github`，重构后改成一个真正的产品名。
 
 ---
+
+## 目录
+
+- [在线体验](#在线体验)
+- [功能特性](#功能特性)
+- [技术栈](#技术栈)
+- [快速开始（自托管）](#快速开始自托管)
+- [配置项](#配置项)
+- [数据库](#数据库)
+- [常用命令](#常用命令)
+- [日志](#日志)
+- [项目结构](#项目结构)
+- [文档](#文档)
+- [安全说明](#安全说明)
+- [FAQ](#faq)
+- [License](#license)
+
+## 在线体验
+
+<div align="center">
+
+<h3>👉 <a href="https://starfolio.yantongxue.work/">starfolio.yantongxue.work</a> 👈</h3>
+
+<p>用 GitHub 账号登录 → 授权 → 点「同步 Stars」，几秒后你的全部 Star 就都在这里了。</p>
+
+</div>
+
+无需安装任何东西，也不用填 API Key；想跑在自己的服务器上（数据完全私有），看下面的「快速开始」。
 
 ## 功能特性
 
@@ -33,7 +79,7 @@
 | 前端 | Vue 3 + Vite | 组件化，无 UI 框架依赖 |
 | 部署 | 多阶段 Dockerfile / Docker Compose | 运行时镜像只有二进制 + 静态文件 |
 
-## 快速开始
+## 快速开始（自托管）
 
 ### 1. 创建 GitHub OAuth App
 
@@ -46,6 +92,8 @@
 | Authorization callback URL | `http://localhost:8080/api/auth/callback` |
 
 创建后拿到 **Client ID** 和 **Client Secret**。
+
+> 部署到公网时，把上面两个 URL 换成你的真实域名，且回调地址必须与 `GITHUB_REDIRECT_URL` 完全一致。
 
 ### 2. 配置 `.env`
 
@@ -204,6 +252,7 @@ find logs/ -name '*.log' -mtime +30 -delete
 │   ├── src/components/          # 登录页、顶栏、侧栏、卡片、弹窗
 │   └── src/styles/main.css      # 设计系统
 ├── docs/
+│   ├── favicon.png              # Logo / 站点图标
 │   ├── DESIGN.md                # 设计文档
 │   ├── API.md                   # 接口文档
 │   └── DEPLOYMENT.md            # 部署文档
@@ -240,6 +289,9 @@ find logs/ -name '*.log' -mtime +30 -delete
 **Q：能多人共用同一个实例吗？**
 可以。每个 GitHub 账号的数据按 `user_id` 隔离，标签名也可以重复。
 
+**Q：线上站点的数据存在哪里？**
+存在部署方的服务器上（SQLite 文件），只有你自己的 GitHub 账号能看到。想完全掌控数据就自托管一份。
+
 ## License
 
-MIT
+[MIT](LICENSE) © Starfolio contributors
