@@ -1,0 +1,13 @@
+.git
+.workbuddy
+.idea
+.env
+data
+logs
+bin
+web/node_modules
+web/dist
+*.db
+*.db-shm
+*.db-wal
+*.log

@@ -1,0 +1,192 @@
+# 设计文档 · Starfolio
+
+本文说明系统**为什么这样设计**。接口细节见 [API.md](API.md)，部署见 [DEPLOYMENT.md](DEPLOYMENT.md)。
+
+## 1. 目标与非目标
+
+**目标**
+
+- 配置 OAuth App 后，登录账号可拉取自己的**全部** Star 仓库并长期管理
+- 分类（多对多标签）、搜索、备注、删除这些操作要自然、不丢数据
+- 默认零依赖可运行（SQLite + 单二进制 + 静态文件）
+- 代码清晰简洁：一个新贡献者能在半小时内读懂全链路
+- 留好文档，便于后续扩展与自托管
+
+**非目标**
+
+- 不做 GitHub 写操作（不代用户 Star / Unstar）
+- 不做团队协作、分享、权限系统
+- 不引入缓存、消息队列、服务注册、链路追踪等重型基础设施
+- 不追求多实例水平扩展（SQLite 单文件场景优先）
+
+## 2. 总体架构
+
+```mermaid
+flowchart TB
+    B[浏览器 Vue 3 SPA] -->|同源 /api| H[Go HTTP Server]
+    H --> M[中间件: recovery / access log / requireUser]
+    M --> A[api handlers]
+    A --> G[ghclient: OAuth + go-github SDK]
+    A --> S[store: GORM]
+    G --> GH[(GitHub API)]
+    S --> DB[(SQLite / MySQL)]
+    H -.->|静态文件| B
+```
+
+只有一个进程。前端构建产物由 Go 直接托管，因此生产环境**不存在跨域**，`fetch` 不需要 CORS 配置。开发时由 Vite 把 `/api` 代理到 Go 服务，同样保持同源语义。
+
+## 3. 分层与职责
+
+| 包 | 职责 | 不允许做的事 |
+| --- | --- | --- |
+| `cmd/starfolio` | 组装依赖、启动、优雅关闭 | 写业务逻辑 |
+| `internal/config` | 读 `.env` / 环境变量，校验 | 提供全局可变状态 |
+| `internal/secretbox` | AES-GCM 加解密 token | 处理业务数据 |
+| `internal/store` | 模型、建表、**全部 SQL** | 认识 HTTP / JSON |
+| `internal/ghclient` | **唯一**与 GitHub 通信的地方 | 直接写数据库 |
+| `internal/api` | 路由、鉴权、参数校验、响应 | 写 SQL、直接调 GitHub SDK |
+
+依赖方向单向向下：`api → store / ghclient → config`。`store` 和 `ghclient` 互不依赖，二者的数据转换在 `api` 的同步 handler 里完成，避免出现环形引用。
+
+## 4. 数据模型
+
+```mermaid
+erDiagram
+    USERS ||--o{ REPOSITORIES : owns
+    USERS ||--o{ TAGS : owns
+    USERS ||--o{ SESSIONS : has
+    REPOSITORIES }o--o{ TAGS : "repository_tags"
+    USERS {
+        uint id PK
+        int64 github_id UK
+        string login UK
+        string avatar_url
+    }
+    REPOSITORIES {
+        uint id PK
+        uint user_id FK
+        int64 github_id
+        string full_name
+        string language
+        string note
+        bool starred
+    }
+    TAGS {
+        uint id PK
+        uint user_id FK
+        string name
+        string color
+    }
+    SESSIONS {
+        string id PK
+        uint user_id FK
+        string token
+        datetime expires_at
+    }
+```
+
+设计要点：
+
+- `(user_id, github_id)` 联合唯一索引，保证同步幂等，也让不同用户能收藏同一个仓库
+- `(user_id, name)` 联合唯一，标签名在不同账号下可重复
+- `repository_tags` 由 GORM 自动维护，实现真正的多对多（旧版本只有一个 `tag_id` 列）
+- `note` / `starred` / `tags` 是**用户数据**，同步时绝不覆盖
+- 时间统一用 `time.Time`（旧版本混用 `varchar(50)` 字符串和 `bigint`）
+- `SESSIONS.id` 存的是 Cookie 值的 SHA-256，`token` 存加密后的 GitHub token
+
+## 5. 认证流程
+
+```mermaid
+sequenceDiagram
+    participant B as 浏览器
+    participant S as Starfolio
+    participant G as GitHub
+    B->>S: GET /api/auth/login
+    S->>S: 生成随机 state，写入 HttpOnly Cookie
+    S-->>B: 302 → GitHub 授权页
+    B->>G: 授权
+    G-->>B: 302 → /api/auth/callback?code&state
+    B->>S: GET /api/auth/callback
+    S->>S: 比对 state Cookie（失败即拒绝）
+    S->>G: 用 code 换 access token（oauth2）
+    S->>G: GET /user（go-github SDK）
+    S->>S: upsert 用户，加密 token，创建会话
+    S-->>B: Set-Cookie(starfolio_session) + 302 → /
+    B->>S: 之后的请求带 Cookie
+    S->>S: 查会话 → 解密 token → 注入 context
+```
+
+- `state` 防 CSRF，Cookie 短时效（10 分钟）
+- 会话 30 天有效，服务端可注销（`DELETE session`），不是无状态 JWT
+- `requireUser` 中间件把 `SessionCtx{User, Token}` 放进 `context`，handler 用 `sessionFrom(r)` 取
+- token 只在服务端使用，浏览器永远拿不到
+
+## 6. 同步算法
+
+`POST /api/repositories/sync`：
+
+1. `ghclient.Starred()` 用 `Activity.ListStarred` 按每页 100 条跟随 `resp.NextPage` 拉到最后一页
+2. 转换为 `[]store.Repository`
+3. `SyncRepos()` 在**一个事务**里：
+   - 按 `(user_id, github_id)` 查找：不存在 → `Create`，存在 → 只更新 GitHub 拥有的字段（`full_name`、`stargazers` 等）
+   - 用 `github_id NOT IN (本次拉到的 ID)` 把其余记录标记为 `starred = false`
+4. 返回 `{created, updated, unstarred, total}`
+
+**为什么不删除未 Star 的记录**：用户在本地加的标签和备注是有价值的数据，取消 Star 不等于想抹掉这些整理成果。标记状态后仍可筛选查看，用户需要时手动删除。
+
+**为什么不逐条 `ON DUPLICATE KEY UPDATE`**：旧项目的 `resp_id` 没有唯一索引，那个 upsert 实际从未生效。现在用联合唯一索引 + 显式先查后写，逻辑可被直接读懂，且跨 SQLite / MySQL 行为一致。
+
+## 7. 多用户隔离
+
+所有 `store` 方法的第一个参数都是 `userID`，查询都带 `user_id = ?`：
+
+- 列表/搜索/语言统计：主查询即带用户条件
+- 标签过滤：子查询 `repository_tags` 后仍受主表 `user_id` 限制
+- 单条更新/删除：`WHERE id = ? AND user_id = ?`，越权返回 404 而不是 403（不泄露资源是否存在）
+- 设置标签：校验传入的 `tag_ids` 全部属于当前用户
+
+## 8. 关键设计决策
+
+| 决策 | 原因 | 代价 |
+| --- | --- | --- |
+| 用标准库 `ServeMux` 而非 Gin/sponge | Go 1.22+ 原生支持方法与路径参数；少一个框架就少一层概念 | 无中间件生态，自己写了 3 个薄中间件（约 60 行） |
+| 彻底移除 sponge 生成代码 | 旧代码三套 DTO、生成测试与手写模型脱节，`go test` 有 4 个包编译失败 | 手写 CRUD，总量从约 10k 行降到约 2.5k 行（Go 后端 1.4k + 前端 1.1k） |
+| 默认 SQLite + 纯 Go 驱动 | 零安装、零 CGO、单文件；`glebarez/sqlite` 不依赖系统库 | 单写入场景，不适合多实例高并发写 |
+| 全部配置走 `.env` | 不再有硬编码的密码 / OAuth Secret 进 git | 需要用户复制一次 `.env.example` |
+| 服务端会话 + 加密 token | token 不出服务端，可即时注销；DB 泄露也不直接暴露 token | 多一次 DB 查询（已建索引，可忽略） |
+| 不引入 Redis 缓存 | Star 列表是低频读、同步后才变的数据 | 大列表搜索直接走 SQL LIKE |
+| 单 logger + 按天目录 / 按小时文件 | 每个请求一行结构化日志，stdout 与文件双写，无需外部 logrotate | 历史日志文件需自行归档或清理 |
+| 统一 `{data}` / `{error}` 响应 | 前端 `api.js` 只有一个分支 | 无 HTTP 语义化的细粒度错误码 |
+| 前端组件拆分 + 单一 `api.js` | 状态只在 `App.vue`，组件只负责展示与 emit | 组件间通过 props/emits 传递，层级略多 |
+
+## 9. 接口约定
+
+- 成功：`HTTP 200` + `{"data": ...}`
+- 失败：`HTTP 4xx/5xx` + `{"error": "可读的中文说明"}`
+- 所有 `/api/*` 响应带 `Cache-Control: no-store`
+- 需要登录的接口返回 `401` 时，前端回到登录页
+- 列表统一返回 `{items, total, page, page_size}`
+
+完整列表见 [API.md](API.md)。
+
+## 10. 扩展点
+
+- **新增筛选维度**：`store.RepoFilter` 加字段 → `ListRepos` 加一个 `Where` → 前端侧栏加一组按钮
+- **换数据库**：在 `store.Open` 增加一个 `gorm.Dialector` 分支即可
+- **换前端**：只要保持 `/api` 契约，`web/` 可以整体替换
+- **加缓存**：在 `api` 与 `store` 之间加一层装饰，不改变 `store` 接口
+- **导出功能**：新增 `GET /api/repositories/export`，复用 `ListRepos`
+
+## 11. 与旧版本的差异
+
+| 旧版 | 新版 |
+| --- | --- |
+| sponge 模板 + Gin + 三套 DTO | 标准库 + 单一模型 + 明确分层 |
+| 配置文件硬编码密码 / Secret | `.env` + 环境变量，密钥不入库 |
+| 只支持 MySQL | SQLite 默认，MySQL 可选 |
+| 标签单列 `tag_id`，只取第一个 | `repository_tags` 多对多 |
+| 无用户隔离，任意数据互通 | 所有查询按 `user_id` 隔离 |
+| Cookie 明文放 GitHub token、每请求打 GitHub `/user` | 服务端加密会话，按请求上下文取用 |
+| 同步不处理取消 Star | 标记 `starred=false`，保留用户数据 |
+| 生成测试编译不过、端口 9910/8080 混用 | 全链路可编译可跑，统一 8080 |
+| 单文件 560 行 Vue + 废弃 Vue2 示例 | 组件化 Vue 3，无死代码 |

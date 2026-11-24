@@ -1,0 +1,354 @@
+# 接口文档 · Starfolio
+
+Base URL：`http://localhost:8080`（生产环境换成自己的域名）。所有接口都以 `/api` 开头，前端构建产物由同一端口托管。
+
+## 约定
+
+**响应格式**
+
+```jsonc
+// 成功（HTTP 200）
+{ "data": { ... } }
+
+// 失败（HTTP 4xx / 5xx）
+{ "error": "可读的错误说明" }
+```
+
+**鉴权**
+
+除 `health` / `config` / `auth/login` / `auth/callback` 外，所有接口都需要会话 Cookie `starfolio_session`。它由登录回调自动写入（`HttpOnly`、`SameSite=Lax`，HTTPS 下 `Secure`）。未登录返回 `401`。
+
+**状态码**
+
+| 状态 | 含义 |
+| --- | --- |
+| `200` | 成功 |
+| `302` | OAuth 跳转（登录 / 回调） |
+| `400` | 参数错误（ID 非法、JSON 格式错误、标签不属于当前用户） |
+| `401` | 未登录或会话已失效 |
+| `404` | 资源不存在，或不属于当前用户 |
+| `409` | 同名标签已存在 |
+| `503` | 未配置 GitHub OAuth |
+| `502` | 调用 GitHub API 失败（网络 / 限流 / token 失效） |
+
+---
+
+## 系统
+
+### `GET /api/health`
+
+健康检查，无需登录。
+
+```json
+{ "data": { "status": "ok", "product": "Starfolio" } }
+```
+
+### `GET /api/config`
+
+前端启动配置，无需登录。
+
+```json
+{ "data": { "product": "Starfolio", "oauth_configured": true, "ai_configured": true } }
+```
+
+`oauth_configured=false` 时前端登录页会显示 `.env` 配置指引；`ai_configured=false` 时 AI 接口返回 `503`。
+
+---
+
+## 认证
+
+### `GET /api/auth/login`
+
+跳转到 GitHub 授权页。服务端生成随机 `state` 写入短时效 Cookie。未配置 OAuth 时返回 `503`。
+
+前端直接用链接：`<a href="/api/auth/login">使用 GitHub 登录</a>`。
+
+### `GET /api/auth/callback`
+
+GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
+
+| Query | 说明 |
+| --- | --- |
+| `code` | 授权码 |
+| `state` | 与登录时写入的 Cookie 比对 |
+
+成功后写入会话 Cookie 并 `302` 到 `/`；失败 `302` 到 `/?auth_error=...`，前端会展示错误。
+
+### `GET /api/me`
+
+当前登录用户。
+
+```json
+{
+  "data": {
+    "user": {
+      "id": 1, "github_id": 12345, "login": "octocat",
+      "name": "The Octocat", "avatar_url": "https://...",
+      "created_at": "2026-11-23T20:00:00+08:00",
+      "updated_at": "2026-11-23T20:00:00+08:00"
+    },
+    "oauth_configured": true,
+    "ai_configured": true
+  }
+}
+```
+
+### `POST /api/auth/logout`
+
+删除服务端会话并清除 Cookie。
+
+```json
+{ "data": { "ok": true } }
+```
+
+---
+
+## 仓库
+
+### `POST /api/repositories/sync`
+
+拉取当前账号的全部 Star 仓库并合并到本地。无请求体。
+
+```json
+{ "data": { "created": 12, "updated": 240, "unstarred": 3, "total": 252 } }
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `created` | 新增记录数 |
+| `updated` | 更新记录数 |
+| `unstarred` | 本次发现已在 GitHub 取消 Star、被标记的记录数 |
+| `total` | 本次从 GitHub 拉取到的仓库总数 |
+
+可能较慢（Star 多、分页多），服务端 `WriteTimeout` 设为 5 分钟。同步不会删除任何本地记录，也不会覆盖标签与备注。
+
+### `GET /api/repositories`
+
+搜索 / 分页列表。
+
+| Query | 默认 | 说明 |
+| --- | --- | --- |
+| `q` | 空 | 关键词，匹配 `name` / `full_name` / `description` / `note` |
+| `language` | 空 | 精确匹配编程语言 |
+| `tag_id` | 空 | 标签 ID，按多对多关联过滤 |
+| `starred` | 空 | 空=全部，`1`=仍 Star，`0`=已取消 Star |
+| `category` | 空 | AI 分类 slug，见 `GET /api/categories` |
+| `sort` | `starred` | `starred`(最近 Star) / `stars`(Star 数) / `recent`(最近更新) / `name` / `category` |
+| `page` | `1` | 页码，从 1 开始 |
+| `page_size` | `20` | 每页条数，最大 100 |
+
+```json
+{
+  "data": {
+    "items": [
+      {
+        "id": 2, "user_id": 1, "github_id": 1, "full_name": "golang/go",
+        "name": "go", "owner": "golang", "description": "The Go programming language",
+        "html_url": "https://github.com/golang/go", "homepage": "",
+        "language": "Go", "topics": "go,language",
+        "stargazers": 128000, "forks": 19000, "open_issues": 0,
+        "is_fork": false, "archived": false,
+        "pushed_at": "2026-11-20T10:00:00Z", "starred_at": "2026-01-02T10:00:00Z",
+        "starred": true, "note": "标准库写法参考",
+        "category": "backend", "ai_summary": "{\"tagline\":\"...\"}", "ai_summary_at": "...",
+        "tags": [{ "id": 1, "user_id": 1, "name": "必读源码", "color": "#4ade80", "created_at": "...", "count": 0 }],
+        "created_at": "...", "updated_at": "..."
+      }
+    ],
+    "total": 252, "page": 1, "page_size": 20
+  }
+}
+```
+
+`topics` 是逗号分隔字符串，前端自行切分。`tags[].count` 在列表响应里固定为 0，标签真实数量请从 `GET /api/tags` 获取。
+
+### `GET /api/repositories/languages`
+
+当前用户的语言列表，用于筛选侧栏。
+
+```json
+{ "data": { "languages": ["Go", "Rust", "TypeScript"] } }
+```
+
+### `PATCH /api/repositories/{id}`
+
+更新个人备注。
+
+```json
+// 请求
+{ "note": "下次重构参考这个实现" }
+// 响应
+{ "data": { "ok": true } }
+```
+
+传空字符串可清空备注。
+
+### `DELETE /api/repositories/{id}`
+
+删除本地记录及其标签关联。**不会**取消 GitHub 上的 Star。
+
+```json
+{ "data": { "ok": true } }
+```
+
+### `PUT /api/repositories/{id}/tags`
+
+**整体替换**该仓库的标签（不是追加）。
+
+```json
+// 请求
+{ "tag_ids": [1, 3] }
+// 传空数组表示清空标签
+{ "tag_ids": [] }
+// 响应
+{ "data": { "ok": true } }
+```
+
+传入不属于当前用户的标签 ID 会返回 `400`。
+
+---
+
+## AI
+
+所有 AI 接口都要求登录。未配置 `DEEPSEEK_API_KEY` 时统一返回 `503`，并给出 `.env` 配置提示。模型调用只发生在用户主动触发时（悬浮 / 点击按钮），同步仓库不会调用。
+
+### `GET /api/repositories/{id}/summary`
+
+返回仓库的 AI 简介。首次调用会读取 GitHub README 并请求 DeepSeek，随后**落库缓存**；再次调用直接命中缓存。加 `?refresh=1` 可强制重新生成。
+
+```json
+{
+  "data": {
+    "summary": {
+      "tagline": "高并发场景下的 Go 微服务框架",
+      "summary": "以 ... 为核心的 ...，适合 ...",
+      "highlights": ["内置服务注册发现", "支持链路追踪", "配置零侵入"],
+      "audience": "Go 后端与基础架构团队"
+    },
+    "cached": false,
+    "generated_at": "2026-11-24T09:00:00+08:00"
+  }
+}
+```
+
+| 状态码 | 含义 |
+| --- | --- |
+| `404` | 仓库不存在或不属于当前用户 |
+| `502` | README 读取或模型调用失败 |
+| `503` | 未配置 DeepSeek |
+
+### `POST /api/repositories/ai-classify`
+
+按固定类别做一次分类。**只处理尚未分类的仓库**；单次最多 120 个，可重复点击继续。请求体可选：
+
+```json
+{ "all": true }   // 省略或 false：只分类未分类的仓库；true：全部重新分类
+```
+
+```json
+{ "data": { "classified": 40, "scanned": 40, "remaining": 120 } }
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `classified` | 本次写入分类的数量 |
+| `scanned` | 本次送入模型的仓库数 |
+| `remaining` | 仍未分类的仓库数，`0` 表示完成 |
+
+类别是**封闭集合**，模型只能返回下列 slug，非法值回退为 `other`：
+
+| slug | 名称 |
+| --- | --- |
+| `ai` | AI / 机器学习 |
+| `frontend` | 前端 / 界面 |
+| `backend` | 后端 / 服务 |
+| `mobile` | 移动端 |
+| `data` | 数据 / 数据库 |
+| `devops` | DevOps / 基础设施 |
+| `tools` | 开发工具 / 效率 |
+| `systems` | 系统 / 底层 |
+| `security` | 安全 / 隐私 |
+| `learning` | 学习 / 资源 |
+| `other` | 其他 |
+
+### `GET /api/categories`
+
+固定类别 + 每个类别的仓库数，供筛选侧栏使用。
+
+```json
+{
+  "data": {
+    "categories": [
+      { "slug": "ai", "name": "AI / 机器学习", "count": 12 },
+      { "slug": "frontend", "name": "前端 / 界面", "count": 8 }
+    ],
+    "classified": 20,
+    "remaining": 232,
+    "ai_configured": true
+  }
+}
+```
+
+---
+
+## 标签
+
+### `GET /api/tags`
+
+```json
+{
+  "data": {
+    "items": [
+      { "id": 1, "user_id": 1, "name": "前端", "color": "#38bdf8", "created_at": "...", "count": 12 }
+    ]
+  }
+}
+```
+
+`count` 是该标签下属于当前用户的仓库数量。
+
+### `POST /api/tags`
+
+```json
+// 请求
+{ "name": "必读源码", "color": "#4ade80" }
+// 响应
+{ "data": { "id": 3, "user_id": 1, "name": "必读源码", "color": "#4ade80", "created_at": "...", "count": 0 } }
+```
+
+`name` 必填、去空格后不超过 30 个字符；`color` 省略时默认 `#38bdf8`。同一用户下同名标签返回 `409`。
+
+### `PATCH /api/tags/{id}`
+
+```json
+{ "name": "新名字", "color": "#fbbf24" }
+```
+
+两个字段都可选，传空字符串表示不修改该项。
+
+### `DELETE /api/tags/{id}`
+
+删除标签并自动从所有仓库上解除关联。
+
+```json
+{ "data": { "ok": true } }
+```
+
+---
+
+## 快速自测
+
+```bash
+# 健康检查
+curl http://localhost:8080/api/health
+
+# 前端配置
+curl http://localhost:8080/api/config
+
+# 浏览器登录后从 DevTools 复制 Cookie，再调用需登录接口
+curl -b 'starfolio_session=<cookie>' http://localhost:8080/api/me
+curl -b 'starfolio_session=<cookie>' -X POST http://localhost:8080/api/repositories/sync
+curl -b 'starfolio_session=<cookie>' 'http://localhost:8080/api/repositories?q=go&language=Go&page_size=5'
+curl -b 'starfolio_session=<cookie>' -H 'Content-Type: application/json' \
+  -d '{"name":"工具链","color":"#a78bfa"}' http://localhost:8080/api/tags
+```

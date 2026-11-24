@@ -1,0 +1,99 @@
+# ============================================================
+# Starfolio — Git 忽略规则
+# 原则：只提交源码、文档与配置模板；可再生的产物、含密钥的本地状态一律不入库
+# 注意：Git 不支持行内注释，说明文字必须独占一行（以 # 开头）
+# ============================================================
+
+# --- 环境变量与密钥 ---
+# .env 及其本地变体可能含 GitHub OAuth Secret、SESSION_SECRET、数据库密码
+.env
+.env.*
+# 配置模板是唯一例外，必须提交
+!.env.example
+
+# --- 运行时数据 ---
+# SQLite 数据文件所在目录
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+# 按天分目录、按小时/天切分的应用日志
+logs/
+*.log
+*.pid
+
+# --- Go ---
+# make build 输出的二进制
+bin/
+# 依赖由 go.mod / go.sum 锁定，不提交 vendor
+/vendor/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+# go test -c 产生的测试二进制
+*.test
+cover.out
+coverage.out
+*.coverprofile
+# 本地 workspace 覆盖文件
+go.work
+go.work.sum
+
+# --- 前端（Vue 3 + Vite）---
+web/node_modules/
+web/dist/
+web/.vite/
+web/.npm/
+# Vite 的本地环境覆盖
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.eslintcache
+.stylelintcache
+# 注意：web/package-lock.json 必须提交（依赖锁定），勿用 *lock* 之类的宽泛规则
+
+# --- 编辑器 / IDE ---
+.idea/
+.vscode/
+*.iml
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# --- 操作系统 ---
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# --- 临时 / 备份 ---
+*.tmp
+*.bak
+*.orig
+tmp/
+temp/
+
+# --- 本地工具数据 ---
+# 本地 AI 助手的记忆与会话数据
+.workbuddy/
+# 本地 Compose 覆盖文件
+docker-compose.override.yml
+
+# --- 可再生产物速查（非规则）---
+# make build  -> bin/starfolio + web/dist/
+# make web    -> web/node_modules/ + web/dist/
+# make clean  -> 清除上述全部产物，回到纯源码状态

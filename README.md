@@ -1,0 +1,245 @@
+# Starfolio · 星集
+
+> 把散落在 GitHub 里的 Star，收进一座属于你自己的星图。
+
+一个自托管的 GitHub Stars 管理工具：配置好 OAuth App 后登录，一键拉取账号下的**全部** Star 仓库，之后可以分类、搜索、备注、删除。默认使用 SQLite，一个二进制 + 一个前端目录就能跑起来。
+
+**名字由来**：Star（GitHub Star）+ Portfolio（收藏集）→ *Starfolio*，中文名「星集」。前身项目叫 `easy-github`，重构后改成一个真正的产品名。
+
+---
+
+## 功能特性
+
+- **GitHub OAuth 登录**：标准授权码流程，带 `state` 防 CSRF；服务端会话 + 加密存储 token
+- **全量同步 Stars**：用官方 `go-github` SDK 自动翻页拉取全部 Star，幂等 upsert，不丢用户数据
+- **智能分类**：自定义标签（颜色 + 名称），标签与仓库是多对多关系，一个仓库可挂多个标签
+- **多维检索**：关键词（仓库名 / 描述 / 备注）、语言、标签、Star 状态筛选，4 种排序
+- **个人备注**：给任意仓库写备注，备注也能被搜索到
+- **AI 仓库简介**：鼠标悬浮卡片时，展示 DeepSeek 阅读 README 后生成的短简介（首次生成后落库缓存）
+- **AI 分类（按需）**：固定 11 个类别，点击「AI 分类」才执行；可重复点击分批完成，不会在同步时偷偷调用模型
+- **删除记录**：本地移除仓库，不影响 GitHub 上的真实 Star
+- **Star 状态**：同步时发现已取消 Star 的仓库会被标记，而不是粗暴删除
+- **多用户隔离**：每个账号只看得到自己的仓库和标签
+- **科技感界面**：Vue 3 单页应用，深色星图风格，响应式布局
+
+## 技术栈
+
+| 层 | 选择 | 说明 |
+| --- | --- | --- |
+| 后端 | Go 1.23，标准库 `net/http` ServeMux | 无 Web 框架，Go 1.22+ 原生支持 `GET /path/{id}` |
+| 数据库 | GORM + SQLite（纯 Go 驱动，无 CGO）/ MySQL | 默认 SQLite，切换只改一个环境变量 |
+| GitHub | `go-github/v61` + `golang.org/x/oauth2` | OAuth 与 API 全部走 SDK |
+| 配置 | `.env` + 环境变量 | 环境变量优先，无硬编码密钥 |
+| 前端 | Vue 3 + Vite | 组件化，无 UI 框架依赖 |
+| 部署 | 多阶段 Dockerfile / Docker Compose | 运行时镜像只有二进制 + 静态文件 |
+
+## 快速开始
+
+### 1. 创建 GitHub OAuth App
+
+打开 <https://github.com/settings/developers> → **New OAuth App**，填写：
+
+| 字段 | 值 |
+| --- | --- |
+| Application name | `Starfolio` |
+| Homepage URL | `http://localhost:8080` |
+| Authorization callback URL | `http://localhost:8080/api/auth/callback` |
+
+创建后拿到 **Client ID** 和 **Client Secret**。
+
+### 2. 配置 `.env`
+
+```bash
+cp .env.example .env
+```
+
+编辑 `.env`，至少填入：
+
+```dotenv
+GITHUB_CLIENT_ID=你的_client_id
+GITHUB_CLIENT_SECRET=你的_client_secret
+SESSION_SECRET=$(openssl rand -hex 32)
+# 可选：启用 AI 简介与 AI 分类
+DEEPSEEK_API_KEY=sk-你的_deepseek_key
+```
+
+其余项保持默认即可（默认 `PORT=8080`、`DB_DRIVER=sqlite`、`DB_DSN=data/starfolio.db`）。不填 `DEEPSEEK_API_KEY` 时 AI 接口返回 `503`，其他功能不受影响。
+
+### 3. 构建并启动
+
+```bash
+make build          # 构建前端 + 后端二进制
+./bin/starfolio     # 启动，浏览器打开 http://localhost:8080
+```
+
+或者不编译、直接跑：
+
+```bash
+make run            # 会自动检查 .env；前端需先 make web
+```
+
+首次打开会看到登录页。点击「使用 GitHub 登录」→ 授权 → 回到首页 → 点「同步 Stars」。
+
+> 前端还没构建时，后端会显示一个提示页而不是空白 404；执行 `make web` 即可。
+
+### 前端开发模式
+
+两个终端分别启动：
+
+```bash
+make dev-backend    # Go 服务 :8080
+make dev-frontend   # Vite :5173，/api 自动代理到 :8080
+```
+
+开发时访问 `http://localhost:5173`。生产环境由 Go 服务在**同一个端口**同时提供 API 和前端静态文件，不需要 Nginx 做前后端转发。
+
+## 配置项
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `PORT` | `8080` | 监听端口 |
+| `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
+| `LOG_DIR` | `logs` | 日志根目录，按天自动建子目录 |
+| `LOG_ROTATE` | `hour` | `hour` 每小时一个文件，`day` 每天一个文件 |
+| `STATIC_DIR` | `web/dist` | 前端构建产物目录 |
+| `DB_DRIVER` | `sqlite` | `sqlite` 或 `mysql` |
+| `DB_DSN` | `data/starfolio.db` | SQLite 文件路径，或 MySQL DSN |
+| `SESSION_SECRET` | 空 | **生产必填**，加密 token / 会话密钥；留空则每次重启需重新登录 |
+| `COOKIE_SECURE` | 按回调 URL 自动判断 | HTTPS 部署设为 `true` |
+| `GITHUB_CLIENT_ID` | 空 | OAuth App Client ID |
+| `GITHUB_CLIENT_SECRET` | 空 | OAuth App Client Secret |
+| `GITHUB_REDIRECT_URL` | `http://localhost:8080/api/auth/callback` | 必须与 OAuth App 回调地址完全一致 |
+| `GITHUB_SCOPES` | `read:user` | 授权范围，空格分隔 |
+| `DEEPSEEK_API_KEY` | 空 | DeepSeek API Key；留空则关闭 AI 简介与 AI 分类 |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI 兼容地址，可指向自建网关 |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | 使用的模型 |
+| `DEEPSEEK_TIMEOUT` | `60` | 单次模型请求超时（秒） |
+| `DB_DSN_CONTAINER` | 仅 Docker Compose 使用 | 覆盖容器内数据库路径，见部署文档 |
+
+**优先级**：真实环境变量 > `.env` 文件 > 内置默认值。
+
+## 数据库
+
+默认 **SQLite**，零依赖、零配置，数据库文件在 `data/starfolio.db`，目录自动创建，表结构由 GORM `AutoMigrate` 自动建立。
+
+切换到 **MySQL**（需先建库）：
+
+```sql
+CREATE DATABASE starfolio CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
+
+```dotenv
+DB_DRIVER=mysql
+DB_DSN=user:password@tcp(127.0.0.1:3306)/starfolio?charset=utf8mb4&parseTime=True&loc=Local
+```
+
+两种数据库共用同一套模型和查询，无需改代码。
+
+## 常用命令
+
+| 命令 | 作用 |
+| --- | --- |
+| `make env` | 从 `.env.example` 生成 `.env`（不覆盖已有文件） |
+| `make web` | 安装前端依赖并构建到 `web/dist` |
+| `make build` | 构建前端 + 后端二进制 `bin/starfolio` |
+| `make run` | 直接运行服务 |
+| `make dev-backend` / `make dev-frontend` | 前后端分离开发 |
+| `make test` | 自动装依赖 + `go vet` + 编译检查 + 前端构建 |
+| `make clean` | 清理 `bin/`、`web/dist`、`web/node_modules`，回到纯源码状态 |
+| `make docker` | Docker Compose 构建并启动 |
+
+> 仓库只保留源码与文档：`bin/`、`web/dist/`、`web/node_modules/` 都是可再生的构建产物，已被 `.gitignore` 排除。`make build` 重新生成，`make clean` 随时清回纯源码状态。
+
+## 日志
+
+**每个请求恰好一条结构化日志**，同时写到 stdout 和文件（`docker compose logs` 与磁盘历史都可用）：
+
+```
+time=2026-11-23T21:31:04+08:00 level=INFO msg=http method=GET path=/api/repositories status=200 ms=3 ip=127.0.0.1 query=q=go&page=1 user=octocat
+time=2026-11-23T21:31:10+08:00 level=WARN msg=http method=POST path=/api/tags status=409 ... err=UNIQUE constraint failed
+```
+
+字段：`method` / `path` / `status` / `ms`（耗时）/ `ip` / `query`（仅白名单参数）/ `user`（登录用户）/ `err`（失败原因，panic 时含堆栈）。
+
+**级别**：2xx、3xx 为 `INFO`，4xx 与 OAuth 失败为 `WARN`，5xx 为 `ERROR`；`LOG_LEVEL` 控制写入的最低级别。同步完成、OAuth 登录成功另有 `sync stars ok` / `oauth login ok` 事件行，GORM 慢查询与错误也进入同一日志流。
+
+**按时间分目录保存**（`LOG_DIR` 默认 `logs`，`LOG_ROTATE` 默认 `hour`）：
+
+```
+logs/
+└── 2026-11-23/          # 每天一个目录（本地时区）
+    ├── 09.log
+    ├── 10.log
+    └── 21.log           # 每小时一个文件
+```
+
+`LOG_ROTATE=day` 时改为 `logs/2026-11-23/app.log`，每天一个文件。跨小时 / 跨天会在下一次写入时自动新建目录与文件，无需外部 logrotate；旧文件不会自动删除，建议定期归档：
+
+```bash
+find logs/ -name '*.log' -mtime +30 -delete
+```
+
+**安全**：只记录白名单查询参数且超长会截断，OAuth 的 `code` / `state`、GitHub token、Cookie 一律不写入日志；`logs/` 已被 `.gitignore` 排除。
+
+## 项目结构
+
+```
+.
+├── cmd/starfolio/main.go        # 入口：加载配置、初始化、优雅关闭
+├── internal/
+│   ├── config/                  # .env + 环境变量 → Config
+│   ├── secretbox/               # AES-GCM 加密 GitHub token
+│   ├── store/                   # 数据模型、建表、全部 SQL 查询
+│   │   ├── models.go
+│   │   ├── store.go             # 连接 / 迁移 / 会话 / 用户
+│   │   ├── repositories.go      # 同步、搜索、删除、备注
+│   │   └── tags.go              # 标签与多对多关联
+│   ├── ghclient/                # OAuth + 全量拉取 Stars + 读取 README
+│   ├── ai/                      # DeepSeek 客户端：README 简介、固定类别分类
+│   ├── logging/                 # 单 logger：stdout + 按时间分目录的文件
+│   └── api/                     # HTTP 路由、中间件、handler、静态托管
+├── web/
+│   ├── src/api.js               # 前端唯一请求入口
+│   ├── src/App.vue              # 状态编排
+│   ├── src/components/          # 登录页、顶栏、侧栏、卡片、弹窗
+│   └── src/styles/main.css      # 设计系统
+├── docs/
+│   ├── DESIGN.md                # 设计文档
+│   ├── API.md                   # 接口文档
+│   └── DEPLOYMENT.md            # 部署文档
+├── .env.example
+├── Dockerfile / docker-compose.yml
+└── Makefile
+```
+
+## 文档
+
+- [设计文档](docs/DESIGN.md) — 架构、数据模型、认证流程、关键取舍
+- [接口文档](docs/API.md) — 全部 API 的请求与响应
+- [部署文档](docs/DEPLOYMENT.md) — 本地二进制 / Docker / systemd / HTTPS / MySQL / 备份
+
+## 安全说明
+
+- GitHub access token **加密后**（AES-GCM）才写入数据库，密钥来自 `SESSION_SECRET`；数据库里不存明文 token
+- 会话 Cookie 为 `HttpOnly` + `SameSite=Lax`，HTTPS 下自动 `Secure`；服务端只保存会话 ID 的 SHA-256
+- OAuth 使用随机 `state` 校验；所有数据查询都带 `user_id` 条件
+- `.env` 已被 `.gitignore` 排除，**不要**把真实凭据提交到仓库
+- 生产环境务必设置 `SESSION_SECRET`，并通过 HTTPS 提供服务
+
+## FAQ
+
+**Q：同步会删除我在 GitHub 上取消 Star 的仓库吗？**
+不会。同步只做 upsert，并把不再 Star 的记录标记为「已取消 Star」，标签、备注都保留。要彻底移除请用页面上的删除按钮。
+
+**Q：删除记录会取消 GitHub 上的 Star 吗？**
+不会。删除只影响本地数据库；下次同步时如果它仍被 Star，会重新出现。
+
+**Q：为什么登录后又要求重新登录？**
+多半是没设置 `SESSION_SECRET`，服务用了临时密钥，重启后旧会话失效。生成一个固定值写入 `.env` 即可。
+
+**Q：能多人共用同一个实例吗？**
+可以。每个 GitHub 账号的数据按 `user_id` 隔离，标签名也可以重复。
+
+## License
+
+MIT

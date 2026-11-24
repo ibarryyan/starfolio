@@ -1,0 +1,467 @@
+<script setup>
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { endpoints } from './api.js'
+import StarField from './components/StarField.vue'
+import LoginView from './components/LoginView.vue'
+import AppHeader from './components/AppHeader.vue'
+import FilterSidebar from './components/FilterSidebar.vue'
+import RepoCard from './components/RepoCard.vue'
+import RepoSummaryCard from './components/RepoSummaryCard.vue'
+import TickerNum from './components/TickerNum.vue'
+import TagDialog from './components/TagDialog.vue'
+import NoteDialog from './components/NoteDialog.vue'
+import ConfirmDialog from './components/ConfirmDialog.vue'
+
+// ── session ──────────────────────────────────────────────────────────
+const booted = ref(false)
+const user = ref(null)
+const oauthConfigured = ref(false)
+const aiConfigured = ref(false)
+const authError = ref('')
+
+// ── filters & data ───────────────────────────────────────────────────
+const q = ref('')
+const language = ref('')
+const tagId = ref('')
+const starred = ref('')
+const category = ref('')
+const sort = ref('starred')
+const page = ref(1)
+const pageSize = 20
+
+const repos = ref([])
+const total = ref(0)
+const tags = ref([])
+const languages = ref([])
+const categories = ref([])
+const classifiedCount = ref(0)
+const remainingCount = ref(0)
+const lastSync = ref(null)
+
+const loading = ref(false)
+const syncing = ref(false)
+const classifying = ref(false)
+const dialogBusy = ref(false)
+const toast = ref({ show: false, msg: '', type: 'success' })
+
+// Hover preview state: repo + the card's viewport rect at hover time.
+const hover = ref({ open: false, repo: null, rect: null })
+let hoverTimer = 0
+let hideTimer = 0
+
+const tagDialog = ref({ open: false, repo: null })
+const noteDialog = ref({ open: false, repo: null })
+const confirmState = ref({ open: false, title: '', message: '', confirmText: '确认', danger: true, action: null })
+
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const rangeStart = computed(() => (total.value ? (page.value - 1) * pageSize + 1 : 0))
+const rangeEnd = computed(() => Math.min(page.value * pageSize, total.value))
+const pageList = computed(() => {
+  const pages = []
+  const n = totalPages.value
+  const cur = page.value
+  for (let p = 1; p <= n; p++) {
+    if (p === 1 || p === n || Math.abs(p - cur) <= 2) pages.push(p)
+    else if (pages[pages.length - 1] !== '...') pages.push('...')
+  }
+  return pages
+})
+
+function notify(msg, type = 'success') {
+  toast.value = { show: true, msg, type }
+  setTimeout(() => { toast.value.show = false }, 3200)
+}
+
+function askConfirm(options) {
+  confirmState.value = { open: true, confirmText: '确认', danger: true, action: null, ...options }
+}
+async function runConfirm() {
+  const action = confirmState.value.action
+  confirmState.value.open = false
+  if (action) await action()
+}
+
+// ── loading ──────────────────────────────────────────────────────────
+async function loadRepos() {
+  loading.value = true
+  try {
+    const data = await endpoints.repos({
+      q: q.value, language: language.value, tag_id: tagId.value,
+      starred: starred.value, category: category.value, sort: sort.value,
+      page: page.value, page_size: pageSize,
+    })
+    repos.value = data.items || []
+    total.value = data.total || 0
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadFacets() {
+  const [t, l, c] = await Promise.allSettled([
+    endpoints.tags(), endpoints.languages(), endpoints.categories(),
+  ])
+  if (t.status === 'fulfilled') tags.value = t.value.items || []
+  if (l.status === 'fulfilled') languages.value = l.value.languages || []
+  if (c.status === 'fulfilled') {
+    categories.value = c.value.categories || []
+    classifiedCount.value = c.value.classified || 0
+    remainingCount.value = c.value.remaining || 0
+    if (c.value.ai_configured !== undefined) aiConfigured.value = !!c.value.ai_configured
+  }
+}
+
+function refresh() {
+  return Promise.all([loadRepos(), loadFacets()])
+}
+
+async function onMountedInit() {
+  const params = new URLSearchParams(window.location.search)
+  authError.value = params.get('auth_error') || ''
+  if (authError.value) window.history.replaceState({}, '', '/')
+
+  try {
+    const cfg = await endpoints.config()
+    oauthConfigured.value = cfg.oauth_configured
+    aiConfigured.value = !!cfg.ai_configured
+    try {
+      const me = await endpoints.me()
+      user.value = me.user
+      if (me.ai_configured !== undefined) aiConfigured.value = !!me.ai_configured
+      await refresh()
+    } catch {
+      user.value = null // 401 → show the login screen
+    }
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    booted.value = true
+  }
+}
+
+function onKeydown(e) {
+  if (e.key !== 'Escape') return
+  if (confirmState.value.open) confirmState.value.open = false
+  else if (noteDialog.value.open) noteDialog.value.open = false
+  else if (tagDialog.value.open) tagDialog.value.open = false
+  else hideHoverNow()
+}
+
+onMounted(() => {
+  onMountedInit()
+  // A hover card is anchored to a snapshot of the card rect; hide it when the
+  // page moves so it never floats detached from its card.
+  window.addEventListener('scroll', hideHoverNow, { passive: true })
+  window.addEventListener('resize', hideHoverNow)
+  window.addEventListener('keydown', onKeydown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('scroll', hideHoverNow)
+  window.removeEventListener('resize', hideHoverNow)
+  window.removeEventListener('keydown', onKeydown)
+  clearTimeout(hoverTimer)
+  clearTimeout(hideTimer)
+})
+
+let debounce
+watch([q, language, tagId, starred, category, sort], () => {
+  page.value = 1
+  clearTimeout(debounce)
+  debounce = setTimeout(loadRepos, 250)
+})
+watch(page, loadRepos)
+
+// ── actions ──────────────────────────────────────────────────────────
+async function syncStars() {
+  syncing.value = true
+  try {
+    const result = await endpoints.sync()
+    lastSync.value = result
+    notify(`同步完成：新增 ${result.created}，更新 ${result.updated}，取消 Star ${result.unstarred}`)
+    await refresh()
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    syncing.value = false
+  }
+}
+
+async function logout() {
+  try { await endpoints.logout() } catch { /* local logout still applies */ }
+  user.value = null
+  repos.value = []
+  total.value = 0
+  hideHoverNow()
+  notify('已退出登录')
+}
+
+// ── hover preview ────────────────────────────────────────────────────
+function onRepoHover(repo, rect) {
+  clearTimeout(hoverTimer)
+  clearTimeout(hideTimer)
+  // Already showing this repo (e.g. moving back from the card): keep it open.
+  if (hover.value.open && hover.value.repo?.id === repo.id) return
+  hoverTimer = setTimeout(() => {
+    hover.value = { open: true, repo, rect }
+  }, 300)
+}
+
+function onRepoLeave() {
+  clearTimeout(hoverTimer)
+  clearTimeout(hideTimer)
+  hideTimer = setTimeout(() => { hover.value.open = false }, 420)
+}
+
+function keepHover() {
+  clearTimeout(hideTimer)
+}
+
+function hideHoverNow() {
+  clearTimeout(hoverTimer)
+  clearTimeout(hideTimer)
+  hover.value.open = false
+}
+
+// ── AI classification (button triggered only) ────────────────────────
+async function classifyRepos() {
+  if (!aiConfigured.value) {
+    notify('请先在 .env 中配置 DEEPSEEK_API_KEY', 'error')
+    return
+  }
+  if (classifying.value) return
+  hideHoverNow()
+  classifying.value = true
+  try {
+    const res = await endpoints.classifyRepos(false)
+    await refresh()
+    if (res.remaining > 0) {
+      notify(`已分类 ${res.classified} 个，剩余 ${res.remaining} 个，可再次点击继续`)
+    } else if (res.classified === 0) {
+      notify('所有仓库都已完成分类')
+    } else {
+      notify(`分类完成，本次处理 ${res.classified} 个仓库`)
+    }
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    classifying.value = false
+  }
+}
+
+function goPage(p) {
+  if (p < 1 || p > totalPages.value) return
+  page.value = p
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
+function openTagDialog(repo) {
+  tagDialog.value = { open: true, repo }
+}
+
+async function createTag(name, color) {
+  dialogBusy.value = true
+  try {
+    await endpoints.createTag(name, color)
+    await loadFacets()
+    notify('标签已创建')
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    dialogBusy.value = false
+  }
+}
+
+function deleteTag(tag) {
+  askConfirm({
+    title: '删除标签',
+    message: `删除「${tag.name}」后，它会从所有仓库上移除。此操作不可撤销。`,
+    confirmText: '删除',
+    action: async () => {
+      try {
+        await endpoints.deleteTag(tag.id)
+        await refresh()
+        notify('标签已删除')
+      } catch (e) { notify(e.message, 'error') }
+    },
+  })
+}
+
+async function assignTags(ids) {
+  const repo = tagDialog.value.repo
+  if (!repo) return
+  dialogBusy.value = true
+  try {
+    await endpoints.setRepoTags(repo.id, ids)
+    await refresh()
+    tagDialog.value.repo = repos.value.find((r) => r.id === repo.id) || repo
+    notify('标签已更新')
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    dialogBusy.value = false
+  }
+}
+
+function openNote(repo) { noteDialog.value = { open: true, repo } }
+
+async function saveNote(note) {
+  const repo = noteDialog.value.repo
+  dialogBusy.value = true
+  try {
+    await endpoints.patchRepo(repo.id, note)
+    noteDialog.value.open = false
+    await loadRepos()
+    notify('备注已保存')
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    dialogBusy.value = false
+  }
+}
+
+function deleteRepo(repo) {
+  askConfirm({
+    title: '删除仓库记录',
+    message: `从本地移除「${repo.full_name}」。这不会影响你在 GitHub 上的 Star，下次同步会重新出现。`,
+    confirmText: '删除',
+    action: async () => {
+      try {
+        await endpoints.deleteRepo(repo.id)
+        await refresh()
+        notify('记录已删除')
+      } catch (e) { notify(e.message, 'error') }
+    },
+  })
+}
+</script>
+
+<template>
+  <StarField />
+  <div class="atmos" aria-hidden="true"></div>
+
+  <div v-if="!booted" class="boot">
+    <span class="spinner lg"></span>
+    <span class="label" style="margin-top: 16px">initializing star map</span>
+  </div>
+
+  <LoginView v-else-if="!user" :oauth-configured="oauthConfigured" :auth-error="authError" />
+
+  <div v-else class="shell">
+    <AppHeader v-model:q="q" v-model:sort="sort" :user="user" :syncing="syncing"
+      @sync="syncStars" @logout="logout" />
+
+    <main class="app-main">
+      <FilterSidebar v-model:language="language" v-model:tag-id="tagId" v-model:starred="starred"
+        v-model:category="category" :languages="languages" :tags="tags" :total="total"
+        :categories="categories" :classified="classifiedCount" :remaining="remainingCount"
+        :ai-enabled="aiConfigured" :classifying="classifying"
+        @manage-tags="openTagDialog(null)" @classify="classifyRepos" />
+
+      <section class="content">
+        <div class="readout panel">
+          <div class="readout-cell">
+            <div class="readout-key">repos tracked</div>
+            <div class="readout-value accent">
+              <TickerNum :value="total" /><span class="readout-unit">repos</span>
+            </div>
+          </div>
+          <div class="readout-cell">
+            <div class="readout-key">languages</div>
+            <div class="readout-value">
+              <TickerNum :value="languages.length" /><span class="readout-unit">lang</span>
+            </div>
+          </div>
+          <div class="readout-cell">
+            <div class="readout-key">tags</div>
+            <div class="readout-value">
+              <TickerNum :value="tags.length" /><span class="readout-unit">sets</span>
+            </div>
+          </div>
+          <div class="readout-cell">
+            <div class="readout-key">ai classified</div>
+            <div class="readout-value">
+              <TickerNum :value="classifiedCount" /><span class="readout-unit">/ {{ total }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <span class="range">showing {{ rangeStart }}–{{ rangeEnd }} / {{ total }}</span>
+          <span v-if="lastSync" class="sync-note">
+            sync ok · {{ lastSync.created + lastSync.updated }} changed
+          </span>
+          <span class="spacer"></span>
+          <button class="btn btn-sm btn-cyan" :disabled="classifying || !aiConfigured"
+            title="让 AI 按固定类别整理仓库" @click="classifyRepos">
+            <span v-if="classifying" class="spinner" style="width: 12px; height: 12px; border-width: 1.5px"></span>
+            <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9z" />
+              <path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" />
+            </svg>
+            {{ classifying ? 'AI 分类中' : 'AI 分类' }}
+          </button>
+          <button class="btn btn-sm" @click="refresh">刷新列表</button>
+          <button class="btn btn-sm" @click="openTagDialog(null)">管理标签</button>
+        </div>
+
+        <div v-if="loading" class="empty">
+          <span class="spinner lg"></span>
+          <p>正在读取星图…</p>
+        </div>
+        <div v-else-if="!repos.length" class="empty">
+          <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="rgba(70,227,255,.4)" stroke-width="1.2">
+            <circle cx="12" cy="12" r="9" />
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
+          </svg>
+          <h3>{{ total ? '没有匹配的仓库' : '星图还是空的' }}</h3>
+          <p>{{ total ? '试试调整搜索词或筛选条件' : '点击右上角「同步 Stars」从 GitHub 拉取你的收藏' }}</p>
+        </div>
+        <div v-else class="repo-grid">
+          <RepoCard v-for="(repo, i) in repos" :key="repo.id" :repo="repo" :index="i"
+            @tag="openTagDialog(repo)" @note="openNote(repo)" @delete="deleteRepo(repo)"
+            @hover="onRepoHover" @leave="onRepoLeave" />
+        </div>
+
+        <div v-if="totalPages > 1" class="pagination">
+          <button class="page-btn" :disabled="page <= 1" @click="goPage(page - 1)">‹</button>
+          <template v-for="(p, i) in pageList" :key="`${p}-${i}`">
+            <span v-if="p === '...'" class="muted mono" style="padding: 0 4px">…</span>
+            <button v-else class="page-btn" :class="{ active: p === page }" @click="goPage(p)">{{ p }}</button>
+          </template>
+          <button class="page-btn" :disabled="page >= totalPages" @click="goPage(page + 1)">›</button>
+        </div>
+      </section>
+    </main>
+
+    <TagDialog :open="tagDialog.open" :repo="tagDialog.repo" :tags="tags" :busy="dialogBusy"
+      @close="tagDialog.open = false" @create="createTag" @delete-tag="deleteTag" @assign="assignTags" />
+
+    <NoteDialog :open="noteDialog.open" :repo="noteDialog.repo" :busy="dialogBusy"
+      @close="noteDialog.open = false" @save="saveNote" />
+
+    <ConfirmDialog :open="confirmState.open" :title="confirmState.title" :message="confirmState.message"
+      :confirm-text="confirmState.confirmText" :danger="confirmState.danger"
+      @cancel="confirmState.open = false" @confirm="runConfirm" />
+
+    <RepoSummaryCard v-if="hover.open && hover.repo" :repo="hover.repo" :rect="hover.rect"
+      :ai-enabled="aiConfigured" @enter="keepHover" @leave="onRepoLeave" />
+
+    <Teleport to="body">
+      <div v-if="toast.show" class="toast" :class="toast.type">{{ toast.msg }}</div>
+    </Teleport>
+  </div>
+</template>
+
+<style scoped>
+.boot {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+</style>

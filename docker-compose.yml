@@ -1,0 +1,59 @@
+# All ${...} values are interpolated from the project-root .env file.
+# .env is the single source of configuration for both local and container runs.
+services:
+  starfolio:
+    build: .
+    image: starfolio:latest
+    container_name: starfolio
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: 8080
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # 容器内日志固定写入 /app/logs（对应 starfolio-logs 卷），与本地 LOG_DIR 无关
+      LOG_DIR: /app/logs
+      LOG_ROTATE: ${LOG_ROTATE:-hour}
+      STATIC_DIR: /app/web/dist
+      DB_DRIVER: ${DB_DRIVER:-sqlite}
+      # Inside the container the database lives on the named volume.
+      # For MySQL set DB_DSN_CONTAINER to the mysql service DSN (see docs/DEPLOYMENT.md).
+      DB_DSN: ${DB_DSN_CONTAINER:-/app/data/starfolio.db}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GITHUB_REDIRECT_URL: ${GITHUB_REDIRECT_URL:-http://localhost:8080/api/auth/callback}
+      GITHUB_SCOPES: ${GITHUB_SCOPES:-read:user}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
+      DEEPSEEK_TIMEOUT: ${DEEPSEEK_TIMEOUT:-60}
+    volumes:
+      - starfolio-data:/app/data
+      - starfolio-logs:/app/logs
+
+  # Optional MySQL: docker compose --profile mysql up -d
+  mysql:
+    image: mysql:8.0
+    profiles: ["mysql"]
+    container_name: starfolio-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: starfolio
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-starfolio}
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  starfolio-data:
+  starfolio-logs:
+  mysql-data:

@@ -1,0 +1,43 @@
+// The single place where the frontend talks to the backend.
+// Success responses are {data: ...}; errors are {error: "..."}.
+const BASE = import.meta.env.VITE_API_BASE_URL || ''
+
+export async function api(path, options = {}) {
+  const res = await fetch(BASE + path, {
+    credentials: 'include',
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+  })
+  let payload = null
+  try {
+    payload = await res.json()
+  } catch {
+    // fall through to a generic HTTP error
+  }
+  if (!res.ok) {
+    throw new Error(payload?.error || `请求失败 (${res.status})`)
+  }
+  return payload?.data
+}
+
+export const endpoints = {
+  config: () => api('/api/config'),
+  me: () => api('/api/me'),
+  logout: () => api('/api/auth/logout', { method: 'POST' }),
+  sync: () => api('/api/repositories/sync', { method: 'POST' }),
+  languages: () => api('/api/repositories/languages'),
+  repos: (params) => api(`/api/repositories?${new URLSearchParams(params)}`),
+  patchRepo: (id, note) =>
+    api(`/api/repositories/${id}`, { method: 'PATCH', body: JSON.stringify({ note }) }),
+  deleteRepo: (id) => api(`/api/repositories/${id}`, { method: 'DELETE' }),
+  setRepoTags: (id, tagIds) =>
+    api(`/api/repositories/${id}/tags`, { method: 'PUT', body: JSON.stringify({ tag_ids: tagIds }) }),
+  repoSummary: (id) => api(`/api/repositories/${id}/summary`),
+  classifyRepos: (all = false) =>
+    api('/api/repositories/ai-classify', { method: 'POST', body: JSON.stringify({ all }) }),
+  categories: () => api('/api/categories'),
+  tags: () => api('/api/tags'),
+  createTag: (name, color) =>
+    api('/api/tags', { method: 'POST', body: JSON.stringify({ name, color }) }),
+  deleteTag: (id) => api(`/api/tags/${id}`, { method: 'DELETE' }),
+}
