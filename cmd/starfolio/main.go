@@ -51,14 +51,21 @@ func main() {
 	}
 
 	aiClient := ai.New(cfg.AI)
+	srv := api.New(cfg, st, ghclient.New(cfg.GitHub), aiClient, box, log)
 	server := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           api.New(cfg, st, ghclient.New(cfg.GitHub), aiClient, box, log).Handler(),
+		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      5 * time.Minute, // a full star sync can be slow
 		IdleTimeout:       60 * time.Second,
 	}
+
+	// Auto-sync lives in this process: it keeps running after the browser closes
+	// and stops with the server, so no external cron is needed.
+	ctx, stopScheduler := context.WithCancel(context.Background())
+	defer stopScheduler()
+	srv.StartAutoSync(ctx)
 
 	go func() {
 		log.Info("Starfolio 已启动",
@@ -83,9 +90,10 @@ func main() {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	stopScheduler() // stop scheduling new auto syncs before the DB goes away
+	shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := server.Shutdown(ctx); err != nil {
+	if err := server.Shutdown(shutCtx); err != nil {
 		log.Error("graceful shutdown failed", "err", err)
 	}
 	log.Info("bye")

@@ -122,6 +122,56 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
 
 可能较慢（Star 多、分页多），服务端 `WriteTimeout` 设为 5 分钟。同步不会删除任何本地记录，也不会覆盖标签与备注。
 
+同一账号同时只允许一个同步在跑，手动点「同步」撞上正在进行的自动同步会返回 `409`。
+
+### `GET /api/sync/settings`
+
+读取当前账号的自动同步设置与上次运行结果。
+
+```json
+{
+  "data": {
+    "enabled": true,
+    "interval_seconds": 300,
+    "next_run_at": "2026-11-25T10:08:54+08:00",
+    "last_run_at": "2026-11-25T10:03:54+08:00",
+    "last_trigger": "auto",
+    "last_status": "ok",
+    "last_message": "",
+    "last_created": 2,
+    "last_updated": 240,
+    "last_unstarred": 3,
+    "last_total": 252
+  }
+}
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `enabled` | 自动同步是否开启，默认 `false` |
+| `interval_seconds` | 同步间隔（秒），默认 `60`，范围 60–86400 |
+| `next_run_at` | 下次预计运行时间；未开启时为 `null` |
+| `last_run_at` | 上次运行时间（手动与自动共用） |
+| `last_trigger` | `manual` / `auto` |
+| `last_status` | `ok` / `error` / 空（从未运行） |
+| `last_message` | `error` 时的错误说明 |
+| `last_created` / `last_updated` / `last_unstarred` / `last_total` | 上次运行的同步结果 |
+
+### `PUT /api/sync/settings`
+
+开启 / 关闭自动同步，或修改间隔。两个字段都可选，只传一个则只改那一项。
+
+```json
+{ "enabled": true, "interval_seconds": 300 }
+```
+
+返回与 `GET` 相同的完整对象。参数说明：
+
+- `enabled=false` 后 `next_run_at` 变为 `null`，但 `interval_seconds` 会保留，下次开启沿用。
+- `interval_seconds` 超出 60–86400 返回 `400`；两个字段都未提供也返回 `400`。
+
+自动同步由服务进程内的调度器执行（每 15 秒扫一次到期账号），**关闭浏览器也会继续运行**。它借用该账号最新的有效登录会话里的 GitHub token，因此会话过期后自动同步会失败并在 `last_message` 里提示重新登录，开关本身不会被关闭。间隔越短越容易触达 GitHub API 的配额，默认 1 分钟仅供少数 Star 的账号使用。
+
 ### `GET /api/repositories`
 
 搜索 / 分页列表。

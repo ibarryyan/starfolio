@@ -49,6 +49,12 @@ const classifying = ref(false)
 const dialogBusy = ref(false)
 const toast = ref({ show: false, msg: '', type: 'success' })
 
+// Auto-sync: the switch itself lives on the server. The SPA only mirrors it,
+// and re-reads it on a timer so the countdown and the last-run badge stay fresh.
+const autoSync = ref(null)
+const autoBusy = ref(false)
+let autoPoll = 0
+
 // Hover preview state: repo + the card's viewport rect at hover time.
 const hover = ref({ open: false, repo: null, rect: null })
 let hoverTimer = 0
@@ -158,6 +164,67 @@ function refresh() {
   return Promise.all([loadRepos(), loadFacets()])
 }
 
+async function loadAutoSync() {
+  try {
+    autoSync.value = await endpoints.syncSettings()
+  } catch {
+    // A stale poll must not nag: the header just keeps the last known state.
+  }
+}
+
+async function toggleAutoSync(enabled) {
+  if (autoBusy.value) return
+  autoBusy.value = true
+  try {
+    autoSync.value = await endpoints.saveSyncSettings({ enabled })
+    notify(enabled ? '已开启自动同步' : '已关闭自动同步')
+    if (enabled) startAutoPoll()
+    else stopAutoPoll()
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    autoBusy.value = false
+  }
+}
+
+async function setAutoInterval(seconds) {
+  if (autoBusy.value) return
+  autoBusy.value = true
+  try {
+    autoSync.value = await endpoints.saveSyncSettings({ interval_seconds: seconds })
+    notify(`同步间隔已设为 ${seconds >= 3600 ? `${seconds / 3600} 小时` : `${Math.round(seconds / 60)} 分钟`}`)
+    if (autoSync.value.enabled) startAutoPoll()
+  } catch (e) {
+    notify(e.message, 'error')
+  } finally {
+    autoBusy.value = false
+  }
+}
+
+function stopAutoPoll() {
+  clearInterval(autoPoll)
+  autoPoll = 0
+}
+
+// Re-read the setting often enough that a background run shows up shortly after
+// it happens, then refresh the list when the last-run timestamp moved. The poll
+// stops itself as soon as the switch is off, including when it was turned off
+// from another device.
+function startAutoPoll() {
+  clearInterval(autoPoll)
+  autoPoll = setInterval(async () => {
+    const before = autoSync.value?.last_run_at
+    await loadAutoSync()
+    if (!autoSync.value?.enabled) {
+      stopAutoPoll()
+      return
+    }
+    if (autoSync.value.last_run_at && autoSync.value.last_run_at !== before) {
+      await refresh()
+    }
+  }, 20_000)
+}
+
 async function onMountedInit() {
   const params = new URLSearchParams(window.location.search)
   authError.value = params.get('auth_error') || ''
@@ -172,6 +239,8 @@ async function onMountedInit() {
       user.value = me.user
       if (me.ai_configured !== undefined) aiConfigured.value = !!me.ai_configured
       await refresh()
+      await loadAutoSync()
+      if (autoSync.value?.enabled) startAutoPoll()
     } catch {
       user.value = null // 401 → show the login screen
     }
@@ -206,6 +275,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
   clearTimeout(hoverTimer)
   clearTimeout(hideTimer)
+  stopAutoPoll()
 })
 
 let debounce
@@ -224,8 +294,10 @@ async function syncStars() {
     lastSync.value = result
     notify(`同步完成：新增 ${result.created}，更新 ${result.updated}，取消 Star ${result.unstarred}`)
     await refresh()
+    await loadAutoSync()
   } catch (e) {
     notify(e.message, 'error')
+    await loadAutoSync()
   } finally {
     syncing.value = false
   }
@@ -236,6 +308,8 @@ async function logout() {
   user.value = null
   repos.value = []
   total.value = 0
+  autoSync.value = null
+  stopAutoPoll()
   hideHoverNow()
   notify('已退出登录')
 }
@@ -427,7 +501,9 @@ function deleteRepo(repo) {
 
   <div v-else class="shell">
     <AppHeader v-model:q="q" v-model:sort="sort" :user="user" :syncing="syncing"
-      @sync="syncStars" @logout="logout" />
+      :auto-sync="autoSync" :auto-busy="autoBusy"
+      @sync="syncStars" @logout="logout"
+      @toggle-auto="toggleAutoSync" @auto-interval="setAutoInterval" />
 
     <main class="app-main">
       <FilterSidebar v-model:language="language" v-model:tag-id="tagId" v-model:starred="starred"

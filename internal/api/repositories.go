@@ -2,54 +2,14 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
-	"time"
 
 	"starfolio/internal/ai"
 	"starfolio/internal/store"
 
 	"gorm.io/gorm"
 )
-
-// syncRepos pulls all stars of the logged-in account and merges them locally.
-func (s *Server) syncRepos(w http.ResponseWriter, r *http.Request) {
-	sc := sessionFrom(r)
-	start := time.Now()
-	stars, err := s.GH.Starred(r.Context(), sc.Token, sc.User.Login)
-	if err != nil {
-		recordErr(r, fmt.Errorf("fetch github stars: %w", err))
-		fail(w, http.StatusBadGateway, "拉取 GitHub Stars 失败："+err.Error())
-		return
-	}
-
-	repos := make([]store.Repository, 0, len(stars))
-	for _, st := range stars {
-		repos = append(repos, store.Repository{
-			GithubID: st.GithubID, FullName: st.FullName, Name: st.Name, Owner: st.Owner,
-			Description: st.Description, HTMLURL: st.HTMLURL, Homepage: st.Homepage,
-			Language: st.Language, Topics: st.Topics,
-			Stargazers: st.Stargazers, Forks: st.Forks, OpenIssues: st.OpenIssues,
-			IsFork: st.IsFork, Archived: st.Archived,
-			PushedAt: st.PushedAt, StarredAt: st.StarredAt,
-		})
-	}
-	result, err := s.Store.SyncRepos(sc.User.ID, repos)
-	if err != nil {
-		s.internalErr(w, r, "保存 Stars 失败", err)
-		return
-	}
-	s.Log.Info("sync stars ok",
-		"user", sc.User.Login,
-		"fetched", len(stars),
-		"created", result.Created,
-		"updated", result.Updated,
-		"unstarred", result.Unstarred,
-		"total", result.Total,
-		"ms", time.Since(start).Milliseconds())
-	ok(w, result)
-}
 
 // listRepos is the search endpoint: keyword, language, tag, star status, sort.
 func (s *Server) listRepos(w http.ResponseWriter, r *http.Request) {

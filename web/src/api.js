@@ -25,6 +25,9 @@ export const endpoints = {
   me: () => api('/api/me'),
   logout: () => api('/api/auth/logout', { method: 'POST' }),
   sync: () => api('/api/repositories/sync', { method: 'POST' }),
+  syncSettings: () => api('/api/sync/settings'),
+  saveSyncSettings: (payload) =>
+    api('/api/sync/settings', { method: 'PUT', body: JSON.stringify(payload) }),
   languages: () => api('/api/repositories/languages'),
   repos: (params) => api(`/api/repositories?${new URLSearchParams(params)}`),
   patchRepo: (id, payload) =>

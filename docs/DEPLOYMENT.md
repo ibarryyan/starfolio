@@ -13,6 +13,8 @@
 
 运行时镜像不依赖 Go、Node、gcc 或系统 SQLite 库。默认监听 `8080`。
 
+**自动同步**：调度器跑在服务进程内，不需要额外配置 cron 或 systemd timer。但它是**单进程内**的设计，请确保只运行一个实例（`docker compose` 不要 `scale`，systemd 不要起多份）；多副本会让每个实例都扫到同一批到期账号，重复消耗 GitHub 配额。服务重启后调度器随之恢复，`last_run_at` 存在数据库里，重启不会让已到期的账号跳过一轮。
+
 **端口与防火墙**：只需开放 `8080`（或反向代理的 443）。不需要额外开放数据库端口，SQLite 是本地文件；使用独立 MySQL 时数据库端口不必对公网开放。
 
 ---
@@ -274,5 +276,7 @@ make build           # 或 make docker
 | 每次重启都要重新登录 | 没有设置 `SESSION_SECRET` |
 | 同步返回 502 | 查看服务日志：多为 GitHub 限流 / 网络不通 / token 失效，重新登录可刷新 token |
 | 同步很慢或超时 | Star 多时分页较久；调大 Nginx `proxy_read_timeout` 至 300s 以上 |
+| 自动同步一直不跑 | 确认面板开关已开；日志里应有 `auto sync scheduler started`。若 `last_message` 提示会话过期，重新登录即可（自动同步借用最新登录会话的 token） |
+| 自动同步报 403 / 429 | GitHub 限流。把间隔调大（Star 上千时建议 ≥15 分钟），或降低同步频率 |
 | MySQL 连不上 | 确认 DSN 含 `parseTime=True`，且数据库已创建、账号有建表权限 |
 | 端口被占用 | 修改 `PORT`，并同步修改 `GITHUB_REDIRECT_URL` 与 OAuth App 回调地址 |

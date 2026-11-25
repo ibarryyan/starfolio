@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, onUnmounted, ref } from 'vue'
 import BrandMark from './BrandMark.vue'
+import AutoSyncControl from './AutoSyncControl.vue'
 
 const q = defineModel('q', { type: String, default: '' })
 const sort = defineModel('sort', { type: String, default: 'starred' })
@@ -8,8 +9,10 @@ const sort = defineModel('sort', { type: String, default: 'starred' })
 defineProps({
   user: { type: Object, required: true },
   syncing: { type: Boolean, default: false },
+  autoSync: { type: Object, default: null },
+  autoBusy: { type: Boolean, default: false },
 })
-const emit = defineEmits(['sync', 'logout'])
+const emit = defineEmits(['sync', 'logout', 'toggle-auto', 'auto-interval'])
 
 // Reading progress hairline + ⌘K focus shortcut: telemetry, not decoration.
 const progress = ref(0)
@@ -71,6 +74,10 @@ onUnmounted(() => {
           <option value="recent">最近更新</option>
           <option value="name">按名称</option>
         </select>
+
+        <AutoSyncControl :state="autoSync" :busy="autoBusy" :syncing="syncing"
+          @toggle="emit('toggle-auto', $event)" @interval="emit('auto-interval', $event)"
+          @sync-now="emit('sync')" />
 
         <button class="btn btn-primary" :disabled="syncing" @click="emit('sync')">
           <span v-if="syncing" class="spinner"

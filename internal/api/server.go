@@ -48,6 +48,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/me", s.requireUser(s.me))
 	mux.Handle("POST /api/auth/logout", s.requireUser(s.logout))
 	mux.Handle("POST /api/repositories/sync", s.requireUser(s.syncRepos))
+	mux.Handle("GET /api/sync/settings", s.requireUser(s.getSyncSettings))
+	mux.Handle("PUT /api/sync/settings", s.requireUser(s.putSyncSettings))
 	mux.Handle("GET /api/repositories", s.requireUser(s.listRepos))
 	mux.Handle("GET /api/repositories/languages", s.requireUser(s.listLanguages))
 	mux.Handle("PATCH /api/repositories/{id}", s.requireUser(s.updateRepo))

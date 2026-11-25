@@ -28,12 +28,16 @@ flowchart TB
     M --> A[api handlers]
     A --> G[ghclient: OAuth + go-github SDK]
     A --> S[store: GORM]
+    SCH[sync scheduler: in-process ticker] --> A
+    SCH --> S
     G --> GH[(GitHub API)]
     S --> DB[(SQLite / MySQL)]
     H -.->|静态文件| B
 ```
 
 只有一个进程。前端构建产物由 Go 直接托管，因此生产环境**不存在跨域**，`fetch` 不需要 CORS 配置。开发时由 Vite 把 `/api` 代理到 Go 服务，同样保持同源语义。
+
+自动同步的调度器也在这个进程里（`StartAutoSync`），它和 HTTP handler 共用同一套 `store` / `ghclient`，因此不需要单独的服务、队列或 cron。
 
 ## 3. 分层与职责
 
@@ -55,6 +59,7 @@ erDiagram
     USERS ||--o{ REPOSITORIES : owns
     USERS ||--o{ TAGS : owns
     USERS ||--o{ SESSIONS : has
+    USERS ||--|| SYNC_SETTINGS : "auto sync"
     REPOSITORIES }o--o{ TAGS : "repository_tags"
     USERS {
         uint id PK
@@ -83,6 +88,13 @@ erDiagram
         string token
         datetime expires_at
     }
+    SYNC_SETTINGS {
+        uint user_id PK
+        bool enabled
+        int interval_seconds
+        datetime last_run_at
+        string last_status
+    }
 ```
 
 设计要点：
@@ -93,6 +105,7 @@ erDiagram
 - `note` / `starred` / `tags` 是**用户数据**，同步时绝不覆盖
 - 时间统一用 `time.Time`（旧版本混用 `varchar(50)` 字符串和 `bigint`）
 - `SESSIONS.id` 存的是 Cookie 值的 SHA-256，`token` 存加密后的 GitHub token
+- `SYNC_SETTINGS` 以 `user_id` 为主键（每人一行），同时保存开关、间隔与上次运行结果，界面的倒计时与状态徽章都只读这一行，无需额外表
 
 ## 5. 认证流程
 
@@ -136,6 +149,20 @@ sequenceDiagram
 
 **为什么不逐条 `ON DUPLICATE KEY UPDATE`**：旧项目的 `resp_id` 没有唯一索引，那个 upsert 实际从未生效。现在用联合唯一索引 + 显式先查后写，逻辑可被直接读懂，且跨 SQLite / MySQL 行为一致。
 
+### 6.1 自动同步
+
+自动同步是同一套算法加上一个**服务端**调度器，而不是前端定时器：
+
+- 设置存在 `sync_settings` 表（每用户一行，主键 `user_id`）：`enabled`、`interval_seconds`、以及上次运行的结果快照
+- `StartAutoSync` 在进程内起一个 15 秒的 ticker，`DueSyncSettings` 逐行比较 `last_run_at + interval`，到期的账号各起一个 goroutine 跑同步
+- 到期的判定放在 Go 里逐行比较，而不是写进 SQL：间隔是每行的值，且这张表在自托管场景下只有几个到几十行，不值得为方言差异写两套日期函数
+- token 不额外存储：自动同步借用该账号**最新的有效会话**里的加密 token（`LatestLiveSession`）
+- 每个账号一把 `sync.Mutex` + `TryLock`：手动点同步与自动同步撞车时，自动那次直接跳过、手动那次返回 `409`，不会出现两个事务同时 upsert 同一批行
+
+**为什么不用前端 `setInterval`**：页面关掉就停，和「自动同步」的语义不符；且每个打开的标签页都会各跑一份，把 GitHub 配额消耗成倍放大。
+
+**失败不自动关闭开关**：token 失效、限流、网络抖动都只写入 `last_status=error` 与 `last_message`，开关保持原状。否则一次临时故障就会让用户以为功能「自己坏了」，还得再回来手动开启。
+
 ## 7. 多用户隔离
 
 所有 `store` 方法的第一个参数都是 `userID`，查询都带 `user_id = ?`：
@@ -176,6 +203,7 @@ sequenceDiagram
 - **换前端**：只要保持 `/api` 契约，`web/` 可以整体替换
 - **加缓存**：在 `api` 与 `store` 之间加一层装饰，不改变 `store` 接口
 - **导出功能**：新增 `GET /api/repositories/export`，复用 `ListRepos`
+- **多实例部署**：当前调度器是进程内的，多副本时每个实例都会扫到同一批到期账号。要水平扩展需把 `DueSyncSettings` 改成基于单行 CAS 的抢占（先写 `last_run_at` 再跑），或把调度器单独拆成一个进程
 
 ## 11. 与旧版本的差异
 
