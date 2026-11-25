@@ -237,6 +237,15 @@ func (s *Store) ReposForClassification(userID uint, onlyUncategorized bool, limi
 	return repos, err
 }
 
+// CountRepos counts every repository row the user owns. It is deliberately
+// filter-free: the readout needs a denominator that never moves when the user
+// changes search or filters.
+func (s *Store) CountRepos(userID uint) (int64, error) {
+	var n int64
+	err := s.DB.Model(&Repository{}).Where("user_id = ?", userID).Count(&n).Error
+	return n, err
+}
+
 // CountUncategorized counts starred repos without a category.
 func (s *Store) CountUncategorized(userID uint) (int64, error) {
 	var n int64

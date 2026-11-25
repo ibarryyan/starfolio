@@ -600,9 +600,17 @@ select.input option {
 .sidebar {
   position: sticky;
   top: 84px;
+  /* The four blocks together are taller than most viewports. Letting the sidebar
+     scroll as ONE list keeps it pinned and reachable; the old design capped each
+     inner list separately, which produced four nested scrollbars and still
+     overflowed the page. */
+  max-height: calc(100vh - 104px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  padding-right: 2px;
   animation: reveal-up 0.7s 0.06s var(--ease) both;
 }
 .side-block {
@@ -615,12 +623,38 @@ select.input option {
   gap: 8px;
   margin-bottom: 11px;
 }
+/* On phones the title is a real <button>; neutralise the UA button metrics so
+   it still reads as a section header, not a control. */
+.side-title.tappable,
+button.side-title {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.side-title .chev {
+  flex: none;
+  color: var(--faint);
+  transition: transform var(--dur-fast) var(--ease);
+}
+.side-block.collapsed .chev {
+  transform: rotate(-90deg);
+}
+/* Accordion mode (phones only): collapse everything below the header so the
+   first repo card is reachable without scrolling past four filter panels. */
+.sidebar.accordion .side-block.collapsed > :not(.side-title) {
+  display: none;
+}
 .filter-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 286px;
-  overflow-y: auto;
+  /* The sidebar is the single scroll container, so these lists grow naturally.
+     No max-height means no nested scrollbars and no half-cut final row. */
   margin-right: -4px;
   padding-right: 4px;
 }
@@ -808,6 +842,56 @@ select.input option {
   font: 400 10.5px/1 var(--mono);
   color: var(--green);
   letter-spacing: 0.04em;
+}
+/* Active-filter summary: removable chips, so narrowing the list is never a
+   one-way trip that requires hunting for each group's "全部…" entry. */
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 190px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(70, 227, 255, 0.26);
+  background: rgba(70, 227, 255, 0.08);
+  color: var(--cyan-soft);
+  font: 500 10.5px/1.2 var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  transition:
+    border-color var(--dur-fast),
+    color var(--dur-fast),
+    background var(--dur-fast);
+}
+.filter-chip:hover {
+  border-color: rgba(255, 122, 144, 0.5);
+  background: rgba(255, 122, 144, 0.1);
+  color: var(--red);
+}
+.filter-chip .x {
+  flex: none;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.75;
+}
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  font: 400 10.5px/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color var(--dur-fast);
+}
+.link-btn:hover {
+  color: var(--text);
 }
 
 /* ── Repo grid ─────────────────────────────────────────────────────── */
@@ -1544,13 +1628,36 @@ select.input option {
     display: block;
     columns: 2;
     column-gap: 12px;
+    /* Static two-column flow: no pinned scroll box, and no leftover max-height
+       from the desktop sticky layout. */
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
   }
   .sidebar > * {
     break-inside: avoid;
     margin-bottom: 12px;
   }
   .filter-list {
-    max-height: 210px;
+    max-height: none;
+    overflow: visible;
+  }
+  /* Accordion mode below the desktop breakpoint. Without it the four stacked
+     filter panels consumed the entire first screen and no repo card was visible. */
+  .sidebar.accordion {
+    gap: 0;
+  }
+  .sidebar.accordion > * {
+    margin-bottom: 8px;
+  }
+  .sidebar.accordion .side-block {
+    padding: 11px 13px;
+  }
+  .sidebar.accordion .side-title {
+    margin-bottom: 0;
+  }
+  .sidebar.accordion .side-block:not(.collapsed) .side-title {
+    margin-bottom: 10px;
   }
   .header-inner {
     flex-wrap: wrap;
@@ -1629,6 +1736,46 @@ select.input option {
   }
   .readout-value {
     font-size: 24px;
+  }
+  /* Phones: the 2x2 readout cost ~130px of the first screen for four numbers.
+     Flatten it into one dense strip so a repo card starts above the fold. */
+  .readout {
+    grid-template-columns: repeat(4, auto);
+    margin-bottom: 12px;
+  }
+  .readout-cell {
+    padding: 9px 10px 8px;
+  }
+  .readout-cell + .readout-cell {
+    border-left: 1px solid var(--hair);
+    border-top: none;
+  }
+  .readout-cell:nth-child(3) {
+    border-left: 1px solid var(--hair);
+    border-top: none;
+  }
+  .readout-cell:nth-child(4) {
+    border-top: none;
+  }
+  .readout-key {
+    font-size: 8px;
+    letter-spacing: 0.1em;
+  }
+  .readout-value {
+    margin-top: 5px;
+    font-size: 17px;
+  }
+  /* Keep the "/ 57" denominator: without it "AI classified 33" reads as a
+     fraction of nothing. Only the trailing unit word is redundant here. */
+  .readout-unit {
+    margin-left: 3px;
+    font-size: 9px;
+  }
+  /* Four toolbar buttons wrapped onto two ragged rows. The readout already
+     carries the AI count, so the sidebar holds the classify entry point and the
+     toolbar keeps only the two actions it uniquely owns. */
+  .toolbar .btn[data-mobile-hide] {
+    display: none;
   }
 }
 

@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { endpoints } from './api.js'
+import { CATEGORY_META } from './utils.js'
 import StarField from './components/StarField.vue'
 import LoginView from './components/LoginView.vue'
 import AppHeader from './components/AppHeader.vue'
@@ -38,6 +39,9 @@ const categories = ref([])
 const classifiedCount = ref(0)
 const remainingCount = ref(0)
 const lastSync = ref(null)
+// Filter-independent library size. `total` is the count of the *current filter*,
+// so it must never drive the readout or the sidebar bars.
+const libraryCount = ref(0)
 
 const loading = ref(false)
 const syncing = ref(false)
@@ -58,6 +62,40 @@ const confirmState = ref({ open: false, title: '', message: '', confirmText: '�
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 const rangeStart = computed(() => (total.value ? (page.value - 1) * pageSize + 1 : 0))
 const rangeEnd = computed(() => Math.min(page.value * pageSize, total.value))
+// Filters were a one-way street: the only way back was to click each group's
+// "全部…" entry. Surface a single summary + reset as soon as anything is active.
+const activeFilters = computed(() => {
+  const out = []
+  if (q.value.trim()) out.push({ key: 'q', label: `搜索「${q.value.trim()}」` })
+  if (category.value) out.push({ key: 'category', label: categoryLabel(category.value) })
+  if (language.value) out.push({ key: 'language', label: language.value })
+  if (tagId.value) {
+    const t = tags.value.find((x) => String(x.id) === tagId.value)
+    out.push({ key: 'tag', label: t ? `标签「${t.name}」` : '标签' })
+  }
+  if (starred.value) out.push({ key: 'starred', label: starred.value === '0' ? '已取消 Star' : '仍在使用' })
+  return out
+})
+const hasFilters = computed(() => activeFilters.value.length > 0)
+
+function categoryLabel(slug) {
+  return CATEGORY_META[slug]?.name || slug
+}
+
+function clearFilters() {
+  q.value = ''
+  category.value = ''
+  language.value = ''
+  tagId.value = ''
+  starred.value = ''
+}
+function clearOne(key) {
+  if (key === 'q') q.value = ''
+  else if (key === 'category') category.value = ''
+  else if (key === 'language') language.value = ''
+  else if (key === 'tag') tagId.value = ''
+  else if (key === 'starred') starred.value = ''
+}
 const pageList = computed(() => {
   const pages = []
   const n = totalPages.value
@@ -111,6 +149,7 @@ async function loadFacets() {
     categories.value = c.value.categories || []
     classifiedCount.value = c.value.classified || 0
     remainingCount.value = c.value.remaining || 0
+    libraryCount.value = c.value.total || 0
     if (c.value.ai_configured !== undefined) aiConfigured.value = !!c.value.ai_configured
   }
 }
@@ -392,7 +431,7 @@ function deleteRepo(repo) {
 
     <main class="app-main">
       <FilterSidebar v-model:language="language" v-model:tag-id="tagId" v-model:starred="starred"
-        v-model:category="category" :languages="languages" :tags="tags" :total="total"
+        v-model:category="category" :languages="languages" :tags="tags" :total="libraryCount"
         :categories="categories" :classified="classifiedCount" :remaining="remainingCount"
         :ai-enabled="aiConfigured" :classifying="classifying"
         @manage-tags="openTagDialog(null)" @classify="classifyRepos" />
@@ -402,7 +441,7 @@ function deleteRepo(repo) {
           <div class="readout-cell">
             <div class="readout-key">repos tracked</div>
             <div class="readout-value accent">
-              <TickerNum :value="total" /><span class="readout-unit">repos</span>
+              <TickerNum :value="libraryCount" /><span class="readout-unit">repos</span>
             </div>
           </div>
           <div class="readout-cell">
@@ -420,7 +459,7 @@ function deleteRepo(repo) {
           <div class="readout-cell">
             <div class="readout-key">ai classified</div>
             <div class="readout-value">
-              <TickerNum :value="classifiedCount" /><span class="readout-unit">/ {{ total }}</span>
+              <TickerNum :value="classifiedCount" /><span class="readout-unit">/ {{ libraryCount }}</span>
             </div>
           </div>
         </div>
@@ -430,8 +469,17 @@ function deleteRepo(repo) {
           <span v-if="lastSync" class="sync-note">
             sync ok · {{ lastSync.created + lastSync.updated }} changed
           </span>
+          <template v-if="hasFilters">
+            <span class="filter-chips">
+              <button v-for="f in activeFilters" :key="f.key" class="filter-chip" @click="clearOne(f.key)"
+                :title="`取消 ${f.label}`">
+                {{ f.label }}<span class="x">×</span>
+              </button>
+            </span>
+            <button class="link-btn" @click="clearFilters">清除全部</button>
+          </template>
           <span class="spacer"></span>
-          <button class="btn btn-sm btn-cyan" :disabled="classifying || !aiConfigured"
+          <button class="btn btn-sm btn-cyan" data-mobile-hide :disabled="classifying || !aiConfigured"
             title="让 AI 按固定类别整理仓库" @click="classifyRepos">
             <span v-if="classifying" class="spinner" style="width: 12px; height: 12px; border-width: 1.5px"></span>
             <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

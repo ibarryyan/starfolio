@@ -293,10 +293,18 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
     ],
     "classified": 20,
     "remaining": 232,
+    "total": 252,
     "ai_configured": true
   }
 }
 ```
+
+| 字段 | 说明 |
+| --- | --- |
+| `categories` | 固定 11 类，每类附带仓库数 |
+| `classified` | 已分类的 starred 仓库数 |
+| `remaining` | 尚未分类的 starred 仓库数 |
+| `total` | 该用户全部仓库记录数，**与任何筛选条件无关**；首页统计条用它作分母，避免筛选后出现「已分类 33 / 5」这类错误比值 |
 
 ---
 

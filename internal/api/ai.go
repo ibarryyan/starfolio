@@ -182,10 +182,12 @@ func (s *Server) listCategories(w http.ResponseWriter, r *http.Request) {
 		out = append(out, map[string]any{"slug": c.Slug, "name": c.Name, "count": n})
 	}
 	remaining, _ := s.Store.CountUncategorized(userID)
+	total, _ := s.Store.CountRepos(userID)
 	ok(w, map[string]any{
 		"categories":    out,
 		"classified":    classified,
 		"remaining":     remaining,
+		"total":         total,
 		"ai_configured": s.AI.Enabled(),
 	})
 }
