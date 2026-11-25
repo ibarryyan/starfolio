@@ -194,6 +194,17 @@ func (s *Store) DeleteRepo(userID, id uint) error {
 	})
 }
 
+// GetRepoByFullName loads one row by owner/name. It is used by the trending
+// board, which knows repositories by name rather than by library ID.
+func (s *Store) GetRepoByFullName(userID uint, fullName string) (*Repository, error) {
+	var repo Repository
+	err := s.DB.Where("user_id = ? AND full_name = ?", userID, fullName).First(&repo).Error
+	if err != nil {
+		return nil, err
+	}
+	return &repo, nil
+}
+
 // --- AI summary cache & classification -------------------------------------
 
 // SaveRepoSummary caches the AI summary JSON for one repository.

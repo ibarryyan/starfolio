@@ -1,10 +1,12 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { endpoints } from '../api.js'
 import { formatNum, langColor } from '../utils.js'
+import TrendingSummaryCard from './TrendingSummaryCard.vue'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
+  aiEnabled: { type: Boolean, default: true },
 })
 const emit = defineEmits(['close', 'starred'])
 
@@ -29,6 +31,14 @@ const current = computed(() => boards.value[period.value] || null)
 const items = computed(() => current.value?.items || [])
 const canStar = computed(() => current.value?.can_star !== false)
 
+// The hover card shows the same period label the row does.
+const hoverRepo = computed(() => {
+  if (!hover.value.repo) return null
+  const unit = period.value === 'daily' ? 'today'
+    : period.value === 'weekly' ? 'week' : 'month'
+  return { ...hover.value.repo, periodUnit: unit }
+})
+
 async function load(force = false) {
   const p = period.value
   if (loading.value[p]) return
@@ -52,6 +62,9 @@ watch(() => props.open, (open) => {
     loadError.value = ''
     actionError.value = ''
     load()
+  } else {
+    // Closing must not leave a floating card behind.
+    hideHoverNow()
   }
 })
 watch(period, () => load())
@@ -86,12 +99,71 @@ async function toggleStar(repo) {
 function openRepo(repo) {
   window.open(repo.html_url || `https://github.com/${repo.full_name}`, '_blank', 'noopener')
 }
+
+// ── hover preview ─────────────────────────────────────────────────────
+// Mirroring the library grid: a short dwell before the card appears, and a
+// grace period after leaving so the pointer can travel onto the card itself.
+const hover = ref({ open: false, repo: null, rect: null })
+let hoverTimer = 0
+let hideTimer = 0
+const dialogEl = ref(null)
+const dialogRect = ref(null)
+// Below this width the dialog fills the screen and there is no side margin
+// left for a floating card, so the summary expands inside the row instead.
+const NARROW = 900
+const isNarrow = ref(window.innerWidth < NARROW)
+
+function onResize() {
+  isNarrow.value = window.innerWidth < NARROW
+  if (isNarrow.value) hideHoverNow()
+}
+onMounted(() => window.addEventListener('resize', onResize))
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', onResize)
+  hideHoverNow()
+})
+
+function onRowHover(repo, ev) {
+  clearTimeout(hoverTimer)
+  clearTimeout(hideTimer)
+  // The dialog rect is read on hover, after layout has settled.
+  dialogRect.value = dialogEl.value?.getBoundingClientRect() || null
+  if (hover.value.open && hover.value.repo?.full_name === repo.full_name) return
+  // A card sitting on top of the row must not eat the next row's hover.
+  const rect = ev.currentTarget.getBoundingClientRect()
+  hoverTimer = setTimeout(() => {
+    hover.value = { open: true, repo, rect }
+  }, 320)
+}
+
+function onRowLeave() {
+  clearTimeout(hoverTimer)
+  clearTimeout(hideTimer)
+  hideTimer = setTimeout(() => { hover.value.open = false }, 400)
+}
+
+function keepHover() {
+  clearTimeout(hideTimer)
+}
+
+function hideHoverNow() {
+  clearTimeout(hoverTimer)
+  clearTimeout(hideTimer)
+  hover.value.open = false
+}
+
+// The dialog body scrolls, so a card anchored to a snapshot of the row rect
+// would drift away from its row. Dismissing on scroll is the cheapest honest
+// answer; re-hovering brings it back on the right row.
+function onBodyScroll() {
+  if (hover.value.open) hideHoverNow()
+}
 </script>
 
 <template>
   <Teleport to="body">
     <div v-if="open" class="overlay" @click.self="emit('close')">
-      <div class="dialog board-dialog" role="dialog" aria-modal="true" aria-label="GitHub Trending 排行榜">
+      <div class="dialog board-dialog" ref="dialogEl" role="dialog" aria-modal="true" aria-label="GitHub Trending 排行榜">
         <div class="dialog-head">
           <h3>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--amber)"
@@ -124,7 +196,7 @@ function openRepo(repo) {
           </button>
         </div>
 
-        <div class="dialog-body board-body">
+        <div class="dialog-body board-body" @scroll="onBodyScroll">
           <p v-if="actionError" class="board-hint err" role="alert">{{ actionError }}</p>
           <p v-if="current?.scope_hint && !actionError" class="board-hint">{{ current.scope_hint }}</p>
 
@@ -135,7 +207,8 @@ function openRepo(repo) {
           <div v-else-if="!items.length" class="board-state">这一期榜单暂时为空</div>
 
           <ol v-else class="board-list">
-            <li v-for="repo in items" :key="repo.full_name" class="board-row">
+            <li v-for="repo in items" :key="repo.full_name" class="board-row"
+              @mouseenter="onRowHover(repo, $event)" @mouseleave="onRowLeave">
               <span class="board-rank" :class="{ top: repo.rank <= 3 }">{{ repo.rank }}</span>
 
               <div class="board-main">
@@ -156,6 +229,9 @@ function openRepo(repo) {
                   </span>
                   <span class="board-gain">{{ gainedLabel(repo) }}</span>
                 </div>
+                <TrendingSummaryCard v-if="isNarrow && hover.open && hover.repo?.full_name === repo.full_name"
+                  :repo="hoverRepo" :rect="hover.rect" inline :ai-enabled="props.aiEnabled"
+                  @enter="keepHover" @leave="onRowLeave" />
               </div>
 
               <div class="board-actions">
@@ -181,6 +257,9 @@ function openRepo(repo) {
             </li>
           </ol>
 
+          <TrendingSummaryCard v-if="!isNarrow && hover.open && hover.repo" :repo="hoverRepo" :rect="hover.rect"
+            :dialog-rect="dialogRect" :ai-enabled="props.aiEnabled"
+            @enter="keepHover" @leave="onRowLeave" />
         </div>
 
         <div class="dialog-foot">

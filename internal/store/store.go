@@ -52,7 +52,7 @@ func Open(cfg config.Config, log *slog.Logger) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := db.AutoMigrate(&User{}, &Repository{}, &Tag{}, &Session{}, &SyncSetting{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &Repository{}, &Tag{}, &Session{}, &SyncSetting{}, &RepoSummary{}); err != nil {
 		return nil, err
 	}
 	return &Store{DB: db}, nil

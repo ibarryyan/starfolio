@@ -422,6 +422,43 @@ GitHub 没有官方的 trending API，这两个接口读取**官方 Trending 页
 
 **权限要求**：加星属于写操作，OAuth 必须带 `public_repo`。把 `.env` 里的 `GITHUB_SCOPES` 设为 `read:user public_repo` 后**重新登录**才会生效（旧 token 的范围不会自动扩大）。未具备该范围时，`GET /api/trending` 会返回 `can_star: false` 与 `scope_hint`，前端据此禁用按钮。
 
+### `POST /api/trending/summary`
+
+给星榜中的仓库生成 AI 简介，供鼠标悬浮时展示。排行榜里的仓库不一定在用户的收藏里，所以简介**按仓库全名缓存、所有用户共享**：谁先看谁付模型费用，之后所有人都是缓存命中。若该仓库同时存在于当前用户的收藏中，生成结果会自动写回该行，后续在仓库卡片上悬浮也是命中。
+
+```jsonc
+// 请求
+{
+  "full_name": "owner/repo",
+  "description": "页面上的官方描述，仅作提示词素材，超过 400 字会被截断",
+  "language": "Shell",
+  "stars": 325000,
+  "refresh": false          // true 强制重新生成
+}
+// 响应
+{
+  "data": {
+    "cached": false,        // true 表示命中缓存，没调用模型
+    "summary": {
+      "tagline": "一句话定位",
+      "summary": "60-120 字的简介",
+      "highlights": ["要点一", "要点二", "要点三"],
+      "audience": "适合谁用"
+    },
+    "generated_at": "2026-11-25T13:40:00Z"   // 仅命中缓存时返回
+  }
+}
+```
+
+| 状态 | 场景 |
+| --- | --- |
+| `400` | JSON 非法，或 `full_name` 不是 `owner/repo` 形式 |
+| `401` | 未登录 |
+| `503` | 未配置 `DEEPSEEK_API_KEY` |
+| `502` | DeepSeek 调用或结果解析失败 |
+
+同一仓库的并发请求在服务端串行化（按全名加锁），所以快速来回悬浮不会重复计费。README 读取失败（404 / 私有）不算错误，简介会只依据元数据生成。
+
 ---
 
 ## 标签

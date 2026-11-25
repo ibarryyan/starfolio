@@ -29,7 +29,7 @@ type Server struct {
 
 	// summaryLocks deduplicates concurrent summary generation per repository,
 	// so a rapid hover does not bill the model twice.
-	summaryLocks sync.Map // repo ID -> *sync.Mutex
+	summaryLocks sync.Map // repo full name -> *sync.Mutex
 
 	// scopeCache memoizes the token's OAuth scopes so the star button's
 	// capability check costs one extra GitHub call per session at most.
@@ -70,6 +70,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/categories", s.requireUser(s.listCategories))
 	mux.Handle("GET /api/trending", s.requireUser(s.listTrending))
 	mux.Handle("POST /api/trending/star", s.requireUser(s.toggleStar))
+	mux.Handle("POST /api/trending/summary", s.requireUser(s.trendingSummary))
 	mux.Handle("GET /api/tags", s.requireUser(s.listTags))
 	mux.Handle("POST /api/tags", s.requireUser(s.createTag))
 	mux.Handle("PATCH /api/tags/{id}", s.requireUser(s.updateTag))

@@ -42,6 +42,17 @@ export const endpoints = {
   trending: (period, limit = 10) => api(`/api/trending?${new URLSearchParams({ period, limit })}`),
   toggleStar: (fullName, starred) =>
     api('/api/trending/star', { method: 'POST', body: JSON.stringify({ full_name: fullName, starred }) }),
+  trendingSummary: (repo, refresh = false) =>
+    api('/api/trending/summary', {
+      method: 'POST',
+      body: JSON.stringify({
+        full_name: repo.full_name,
+        description: repo.description,
+        language: repo.language,
+        stars: repo.stars,
+        refresh,
+      }),
+    }),
   tags: () => api('/api/tags'),
   createTag: (name, color) =>
     api('/api/tags', { method: 'POST', body: JSON.stringify({ name, color }) }),

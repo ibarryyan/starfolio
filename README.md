@@ -40,6 +40,7 @@
 - [文档](#文档)
 - [安全说明](#安全说明)
 - [FAQ](#faq)
+- [关注公众号](#关注公众号)
 - [License](#license)
 
 ## 在线体验
@@ -57,13 +58,13 @@
 ## 功能特性
 
 - **GitHub OAuth 登录**：标准授权码流程，带 `state` 防 CSRF；服务端会话 + 加密存储 token
-- **Trending 星榜**：点工具栏「Trending 星榜」，看今日 / 本周 / 本月 Star 增长最多的十个仓库，可一键 Star 或跳转 GitHub
+- **Trending 星榜**：点工具栏「Trending 星榜」，看今日 / 本周 / 本月 Star 增长最多的十个仓库，可一键 Star 或跳转 GitHub；**鼠标悬浮某一行也会弹出 AI 简介**（按仓库全名缓存，全站共享一份）
 - **全量同步 Stars**：用官方 `go-github` SDK 自动翻页拉取全部 Star，幂等 upsert，不丢用户数据
 - **自动同步**：顶栏开关 + 间隔选择（默认 1 分钟，可选 5/15/30 分钟、1/6 小时或自定义），由服务端定时执行，**关掉浏览器也继续跑**
 - **智能分类**：自定义标签（颜色 + 名称），标签与仓库是多对多关系，一个仓库可挂多个标签
 - **多维检索**：关键词（仓库名 / 描述 / 备注）、语言、标签、Star 状态筛选，4 种排序
 - **个人备注**：给任意仓库写备注，备注也能被搜索到
-- **AI 仓库简介**：鼠标悬浮卡片时，展示 DeepSeek 阅读 README 后生成的短简介（首次生成后落库缓存）
+- **AI 仓库简介**：鼠标悬浮卡片时，展示 DeepSeek 阅读 README 后生成的短简介（首次生成后落库缓存，仓库卡片与星榜共用同一份）
 - **AI 分类（按需）**：固定 11 个类别，点击「AI 分类」才执行；可重复点击分批完成，不会在同步时偷偷调用模型
 - **删除记录**：本地移除仓库，不影响 GitHub 上的真实 Star
 - **Star 状态**：同步时发现已取消 Star 的仓库会被标记，而不是粗暴删除
@@ -244,6 +245,7 @@ find logs/ -name '*.log' -mtime +30 -delete
 │   │   ├── store.go             # 连接 / 迁移 / 会话 / 用户
 │   │   ├── repositories.go      # 同步、搜索、删除、备注
 │   │   ├── sync.go              # 自动同步设置表与到期判定
+│   │   ├── summaries.go         # AI 简介的全站共享缓存（按仓库全名）
 │   │   └── tags.go              # 标签与多对多关联
 │   ├── ghclient/                # OAuth + 全量拉取 Stars + 读取 README + 加星
 │   ├── trending/                # 抓取并解析 GitHub Trending 页面（日/周/月榜）
@@ -257,6 +259,7 @@ find logs/ -name '*.log' -mtime +30 -delete
 │   └── src/styles/main.css      # 设计系统
 ├── docs/
 │   ├── favicon.png              # Logo / 站点图标
+│   ├── wechat.jpg               # 公众号二维码
 │   ├── DESIGN.md                # 设计文档
 │   ├── API.md                   # 接口文档
 │   └── DEPLOYMENT.md            # 部署文档
@@ -307,6 +310,18 @@ find logs/ -name '*.log' -mtime +30 -delete
 
 **Q：星榜里的「Star」按钮点了没反应 / 提示缺少 public_repo？**
 加星是写操作，必须带 `public_repo` 范围。把 `.env` 里的 `GITHUB_SCOPES` 改成 `read:user public_repo`，然后**退出重新登录**——旧 token 的权限不会自动变大。不加这个范围也行，榜单仍可浏览，点仓库名可直接去 GitHub 上手动 Star。
+
+## 关注公众号
+
+<div align="center">
+
+<img src="docs/wechat.jpg" alt="公众号二维码" width="200" height="200">
+
+<p><b>扫码关注公众号</b></p>
+
+<p>项目更新、使用技巧与自托管踩坑记录都会先发在这里；部署或使用中碰到问题，也可以直接在公众号后台留言。</p>
+
+</div>
 
 ## License
 

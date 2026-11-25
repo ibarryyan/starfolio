@@ -1,12 +1,17 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
+	"starfolio/internal/ai"
+	"starfolio/internal/store"
 	"starfolio/internal/trending"
 
 	"github.com/google/go-github/v61/github"
@@ -144,6 +149,134 @@ func (s *Server) toggleStar(w http.ResponseWriter, r *http.Request) {
 		s.Log.Warn("mirror star state failed", "repo", full, "err", err)
 	}
 	ok(w, map[string]any{"full_name": full, "starred": *body.Starred})
+}
+
+// trendingSummary returns the AI intro for a repository that appears on the
+// leaderboard. Trending rows are not necessarily starred by the viewer, so the
+// text is cached by repository name and shared across users: one generation
+// serves everyone, and a later hover on the library card is instant.
+func (s *Server) trendingSummary(w http.ResponseWriter, r *http.Request) {
+	if !s.AI.Enabled() {
+		fail(w, http.StatusServiceUnavailable, aiDisabledMessage)
+		return
+	}
+	var body struct {
+		FullName    string `json:"full_name"`
+		Description string `json:"description"`
+		Language    string `json:"language"`
+		Stars       int    `json:"stars"`
+		Refresh     bool   `json:"refresh"`
+	}
+	if err := bindJSON(r, &body); err != nil {
+		recordErr(r, err)
+		fail(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	// The page description is only prompt material, so it is clipped here
+	// rather than trusted: an oversized or instruction-shaped blob must not
+	// blow up the request.
+	body.Description = clipRunes(strings.TrimSpace(body.Description), 400)
+	full := strings.TrimSpace(body.FullName)
+	if !repoNamespace.MatchString(full) || len(full) > 200 {
+		fail(w, http.StatusBadRequest, "full_name 必须是 owner/repo 形式")
+		return
+	}
+	sess := sessionFrom(r)
+
+	// A library row (starred by this user) already has its own cache slot.
+	var libraryRepo *store.Repository
+	if repo, err := s.Store.GetRepoByFullName(sess.User.ID, full); err == nil {
+		libraryRepo = repo
+		if !body.Refresh {
+			if sum, at, hit := cachedSummary(repo); hit {
+				ok(w, map[string]any{"summary": sum, "cached": true, "generated_at": at})
+				return
+			}
+		}
+	}
+
+	// Shared cache: whoever hovered this repository first paid for the model.
+	if !body.Refresh {
+		if raw, at, err := s.Store.GetSharedSummary(full); err == nil {
+			if sum, valid := decodeSummary(raw); valid {
+				s.adoptSharedSummary(sess.User.ID, full, raw)
+				ok(w, map[string]any{"summary": sum, "cached": true, "generated_at": at})
+				return
+			}
+		}
+	}
+
+	unlock := s.lockSummary(full)
+	defer unlock()
+
+	// Another request may have finished while this one waited for the lock.
+	if !body.Refresh {
+		if raw, at, err := s.Store.GetSharedSummary(full); err == nil {
+			if sum, valid := decodeSummary(raw); valid {
+				s.adoptSharedSummary(sess.User.ID, full, raw)
+				ok(w, map[string]any{"summary": sum, "cached": true, "generated_at": at})
+				return
+			}
+		}
+	}
+
+	info := ai.RepoInfo{
+		FullName: full,
+		Language: body.Language,
+		Stars:    body.Stars,
+	}
+	owner, name, _ := strings.Cut(full, "/")
+	if libraryRepo != nil {
+		info.Description = libraryRepo.Description
+		info.Language = libraryRepo.Language
+		info.Topics = libraryRepo.Topics
+		info.Stars = libraryRepo.Stargazers
+	} else {
+		info.Description = body.Description
+	}
+
+	start := time.Now()
+	readme, err := s.GH.Readme(r.Context(), sess.Token, owner, name)
+	if err != nil {
+		// Metadata alone still yields a usable intro; do not fail the hover.
+		s.Log.Warn("trending summary: fetch readme failed", "repo", full, "err", err)
+		readme = ""
+	}
+
+	sum, err := s.AI.Summarize(r.Context(), info, readme)
+	if err != nil {
+		recordErr(r, fmt.Errorf("trending summary %s: %w", full, err))
+		fail(w, http.StatusBadGateway, "AI 解析失败："+err.Error())
+		return
+	}
+
+	raw, _ := json.Marshal(sum)
+	if err := s.Store.SaveSharedSummary(full, string(raw)); err != nil {
+		s.Log.Warn("trending summary: shared cache write failed", "repo", full, "err", err)
+	}
+	s.adoptSharedSummary(sess.User.ID, full, string(raw))
+	s.Log.Info("trending summary ok",
+		"repo", full,
+		"readme_chars", len(readme),
+		"ms", time.Since(start).Milliseconds())
+	ok(w, map[string]any{"summary": sum, "cached": false})
+}
+
+// adoptSharedSummary copies a shared result into the user's library row, if
+// one exists, so the repository card hover hits a warm cache.
+func (s *Server) adoptSharedSummary(userID uint, fullName, raw string) {
+	if err := s.Store.CopySummaryToLibrary(userID, fullName, raw); err != nil {
+		s.Log.Warn("summary: library cache fill failed", "repo", fullName, "err", err)
+	}
+}
+
+// clipRunes trims free text to max runes without splitting a character.
+func clipRunes(s string, max int) string {
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	runes := []rune(s)
+	return string(runes[:max])
 }
 
 // starError turns the actionable GitHub failures into a client-facing message

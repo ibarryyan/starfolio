@@ -46,6 +46,15 @@ type Repository struct {
 	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
+// RepoSummary caches an AI summary per repository, shared by every user: the
+// text depends only on the repository, so a trending row can be summarized
+// once even when nobody has starred it yet.
+type RepoSummary struct {
+	FullName    string    `gorm:"primaryKey;size:255" json:"full_name"`
+	Summary     string    `gorm:"type:text" json:"summary"` // the ai.Summary JSON
+	GeneratedAt time.Time `json:"generated_at"`
+}
+
 // Tag is a user-defined label. The same name may be used by different users.
 type Tag struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,9 +47,20 @@ func (s *Server) repoSummary(w http.ResponseWriter, r *http.Request) {
 			ok(w, map[string]any{"summary": sum, "cached": true, "generated_at": at})
 			return
 		}
+		// The same repository may already have been summarized from the
+		// trending board, where the text lives in a shared cache slot.
+		if raw, at, err := s.Store.GetSharedSummary(repo.FullName); err == nil {
+			if sum, valid := decodeSummary(raw); valid {
+				if err := s.Store.SaveRepoSummary(sc.User.ID, repo.ID, raw); err != nil {
+					s.Log.Warn("summary: adopt shared failed", "repo", repo.FullName, "err", err)
+				}
+				ok(w, map[string]any{"summary": sum, "cached": true, "generated_at": at})
+				return
+			}
+		}
 	}
 
-	unlock := s.lockSummary(repo.ID)
+	unlock := s.lockSummary(repo.FullName)
 	defer unlock()
 
 	// While waiting for the lock another request may have finished the job.
@@ -87,6 +99,11 @@ func (s *Server) repoSummary(w http.ResponseWriter, r *http.Request) {
 	raw, _ := json.Marshal(sum)
 	if err := s.Store.SaveRepoSummary(sc.User.ID, repo.ID, string(raw)); err != nil {
 		s.Log.Warn("ai summary: cache write failed", "repo", repo.FullName, "err", err)
+	}
+	// Publish it to the shared slot too: the trending board shows the same
+	// repository and would otherwise pay for a second generation.
+	if err := s.Store.SaveSharedSummary(repo.FullName, string(raw)); err != nil {
+		s.Log.Warn("ai summary: shared cache write failed", "repo", repo.FullName, "err", err)
 	}
 	s.Log.Info("ai summary ok",
 		"repo", repo.FullName,
@@ -200,20 +217,34 @@ func cachedSummary(repo *store.Repository) (*ai.Summary, *time.Time, bool) {
 	if repo.AISummary == "" {
 		return nil, nil, false
 	}
-	var sum ai.Summary
-	if err := json.Unmarshal([]byte(repo.AISummary), &sum); err != nil {
-		return nil, nil, false
+	if sum, ok := decodeSummary(repo.AISummary); ok {
+		return sum, repo.AISummaryAt, true
 	}
-	if sum.Tagline == "" && sum.Summary == "" {
-		return nil, nil, false
-	}
-	return &sum, repo.AISummaryAt, true
+	return nil, nil, false
 }
 
-// lockSummary serializes generation for one repository. Locks are kept for the
-// process lifetime: the map is bounded by the number of starred repositories.
-func (s *Server) lockSummary(id uint) func() {
-	v, _ := s.summaryLocks.LoadOrStore(id, &sync.Mutex{})
+// decodeSummary turns stored summary JSON into a payload, rejecting anything
+// without actual text so a half-written cache never renders as blank.
+func decodeSummary(raw string) (*ai.Summary, bool) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, false
+	}
+	var sum ai.Summary
+	if err := json.Unmarshal([]byte(raw), &sum); err != nil {
+		return nil, false
+	}
+	if sum.Tagline == "" && sum.Summary == "" {
+		return nil, false
+	}
+	return &sum, true
+}
+
+// lockSummary serializes generation for one repository. The key may be a
+// library row ID or a full name, so both code paths land on the same mutex
+// when they refer to the same repository. Locks live for the process
+// lifetime: the map is bounded by the number of repositories touched.
+func (s *Server) lockSummary(key any) func() {
+	v, _ := s.summaryLocks.LoadOrStore(key, &sync.Mutex{})
 	mu := v.(*sync.Mutex)
 	mu.Lock()
 	return mu.Unlock

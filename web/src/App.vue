@@ -631,7 +631,7 @@ function deleteRepo(repo) {
       :confirm-text="confirmState.confirmText" :danger="confirmState.danger"
       @cancel="confirmState.open = false" @confirm="runConfirm" />
 
-    <TrendingBoard :open="boardOpen" @close="boardOpen = false" @starred="onBoardStar" />
+    <TrendingBoard :open="boardOpen" :ai-enabled="aiConfigured" @close="boardOpen = false" @starred="onBoardStar" />
 
     <RepoSummaryCard v-if="hover.open && hover.repo" :repo="hover.repo" :rect="hover.rect"
       :ai-enabled="aiConfigured" @enter="keepHover" @leave="onRepoLeave" />

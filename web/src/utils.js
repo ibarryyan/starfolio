@@ -53,3 +53,7 @@ export function categoryName(slug) {
 // re-hovering a card never re-triggers generation.
 export const summaryCache = new Map()
 
+// Same idea for the trending board, keyed by full name: the text is shared
+// across users on the server anyway, so one hover per session is enough.
+export const trendingSummaryCache = new Map()
+

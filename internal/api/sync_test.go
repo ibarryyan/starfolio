@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -47,7 +48,9 @@ func seedSessionWithCookie(t *testing.T, st *store.Store, box *secretbox.Box, lo
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := strings.Repeat("a", 32)
+	// The cookie value must be unique per login: a fixed value would collide
+	// with the sessions primary key as soon as one test seeds two users.
+	raw := fmt.Sprintf("sess-%s-%d", login, len(login))
 	if err := st.CreateSession(raw, u.ID, sealed); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +65,9 @@ func doReq(t *testing.T, s *Server, method, path, body string, ck *http.Cookie) 
 	} else {
 		r = httptest.NewRequest(method, path, strings.NewReader(body))
 	}
-	r.AddCookie(ck)
+	if ck != nil {
+		r.AddCookie(ck)
+	}
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
 	return w, w.Body.String()
