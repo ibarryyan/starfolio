@@ -275,3 +275,34 @@ func (s *Store) CategoryCounts(userID uint) (map[string]int64, error) {
 	}
 	return out, nil
 }
+
+// --- trending leaderboard helpers -----------------------------------------
+
+// InLibrary reports, for each given full_name, whether the user already has it
+// starred locally. One query; unknown names simply read as false.
+func (s *Store) InLibrary(userID uint, fullNames []string) (map[string]bool, error) {
+	out := make(map[string]bool, len(fullNames))
+	if len(fullNames) == 0 {
+		return out, nil
+	}
+	var hits []string
+	err := s.DB.Model(&Repository{}).
+		Where("user_id = ? AND starred = ? AND full_name IN ?", userID, true, fullNames).
+		Pluck("full_name", &hits).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range hits {
+		out[name] = true
+	}
+	return out, nil
+}
+
+// SetRepoStarredByFullName mirrors a star/unstar done on GitHub into the local
+// row, if one exists. A repo the user never synced is left alone: the next
+// sync creates it with the right state.
+func (s *Store) SetRepoStarredByFullName(userID uint, fullName string, starred bool) error {
+	return s.DB.Model(&Repository{}).
+		Where("user_id = ? AND full_name = ?", userID, fullName).
+		Update("starred", starred).Error
+}

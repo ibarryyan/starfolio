@@ -13,6 +13,7 @@ import (
 	"starfolio/internal/ghclient"
 	"starfolio/internal/secretbox"
 	"starfolio/internal/store"
+	"starfolio/internal/trending"
 )
 
 // Server holds the few dependencies every handler needs.
@@ -23,14 +24,23 @@ type Server struct {
 	AI    *ai.Client
 	Box   *secretbox.Box
 	Log   *slog.Logger
+	// Trending serves GitHub's leaderboard from a shared, time-limited cache.
+	Trending *trending.Client
 
 	// summaryLocks deduplicates concurrent summary generation per repository,
 	// so a rapid hover does not bill the model twice.
 	summaryLocks sync.Map // repo ID -> *sync.Mutex
+
+	// scopeCache memoizes the token's OAuth scopes so the star button's
+	// capability check costs one extra GitHub call per session at most.
+	scopeCache sync.Map // token -> scopeEntry
 }
 
 func New(cfg config.Config, st *store.Store, gh *ghclient.Client, aiClient *ai.Client, box *secretbox.Box, log *slog.Logger) *Server {
-	return &Server{Cfg: cfg, Store: st, GH: gh, AI: aiClient, Box: box, Log: log}
+	return &Server{
+		Cfg: cfg, Store: st, GH: gh, AI: aiClient, Box: box, Log: log,
+		Trending: trending.New(),
+	}
 }
 
 // Handler builds the whole router. Go 1.22 ServeMux patterns make an external
@@ -58,6 +68,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/repositories/{id}/summary", s.requireUser(s.repoSummary))
 	mux.Handle("POST /api/repositories/ai-classify", s.requireUser(s.classifyRepos))
 	mux.Handle("GET /api/categories", s.requireUser(s.listCategories))
+	mux.Handle("GET /api/trending", s.requireUser(s.listTrending))
+	mux.Handle("POST /api/trending/star", s.requireUser(s.toggleStar))
 	mux.Handle("GET /api/tags", s.requireUser(s.listTags))
 	mux.Handle("POST /api/tags", s.requireUser(s.createTag))
 	mux.Handle("PATCH /api/tags/{id}", s.requireUser(s.updateTag))

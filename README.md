@@ -57,6 +57,7 @@
 ## 功能特性
 
 - **GitHub OAuth 登录**：标准授权码流程，带 `state` 防 CSRF；服务端会话 + 加密存储 token
+- **Trending 星榜**：点工具栏「Trending 星榜」，看今日 / 本周 / 本月 Star 增长最多的十个仓库，可一键 Star 或跳转 GitHub
 - **全量同步 Stars**：用官方 `go-github` SDK 自动翻页拉取全部 Star，幂等 upsert，不丢用户数据
 - **自动同步**：顶栏开关 + 间隔选择（默认 1 分钟，可选 5/15/30 分钟、1/6 小时或自定义），由服务端定时执行，**关掉浏览器也继续跑**
 - **智能分类**：自定义标签（颜色 + 名称），标签与仓库是多对多关系，一个仓库可挂多个标签
@@ -158,7 +159,7 @@ make dev-frontend   # Vite :5173，/api 自动代理到 :8080
 | `GITHUB_CLIENT_ID` | 空 | OAuth App Client ID |
 | `GITHUB_CLIENT_SECRET` | 空 | OAuth App Client Secret |
 | `GITHUB_REDIRECT_URL` | `http://localhost:8080/api/auth/callback` | 必须与 OAuth App 回调地址完全一致 |
-| `GITHUB_SCOPES` | `read:user` | 授权范围，空格分隔 |
+| `GITHUB_SCOPES` | `read:user public_repo` | 授权范围，空格分隔。`public_repo` 是 Trending 星榜里「一键 Star」所需；去掉它则榜单只能浏览和跳转 |
 | `DEEPSEEK_API_KEY` | 空 | DeepSeek API Key；留空则关闭 AI 简介与 AI 分类 |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI 兼容地址，可指向自建网关 |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | 使用的模型 |
@@ -244,7 +245,8 @@ find logs/ -name '*.log' -mtime +30 -delete
 │   │   ├── repositories.go      # 同步、搜索、删除、备注
 │   │   ├── sync.go              # 自动同步设置表与到期判定
 │   │   └── tags.go              # 标签与多对多关联
-│   ├── ghclient/                # OAuth + 全量拉取 Stars + 读取 README
+│   ├── ghclient/                # OAuth + 全量拉取 Stars + 读取 README + 加星
+│   ├── trending/                # 抓取并解析 GitHub Trending 页面（日/周/月榜）
 │   ├── ai/                      # DeepSeek 客户端：README 简介、固定类别分类
 │   ├── logging/                 # 单 logger：stdout + 按时间分目录的文件
 │   └── api/                     # HTTP 路由、中间件、handler、静态托管
@@ -299,6 +301,12 @@ find logs/ -name '*.log' -mtime +30 -delete
 
 **Q：线上站点的数据存在哪里？**
 存在部署方的服务器上（SQLite 文件），只有你自己的 GitHub 账号能看到。想完全掌控数据就自托管一份。
+
+**Q：Trending 星榜的数据从哪来，会不会很慢？**
+来自 GitHub 官方的 Trending 页面（GitHub 没有公开的 trending API）。服务端把解析结果缓存 10 分钟，多个访客共用一份快照，所以只有第一枪会真的去抓页面。GitHub 的官方排序是私有热度分，不严格等于新增 Star 数。
+
+**Q：星榜里的「Star」按钮点了没反应 / 提示缺少 public_repo？**
+加星是写操作，必须带 `public_repo` 范围。把 `.env` 里的 `GITHUB_SCOPES` 改成 `read:user public_repo`，然后**退出重新登录**——旧 token 的权限不会自动变大。不加这个范围也行，榜单仍可浏览，点仓库名可直接去 GitHub 上手动 Star。
 
 ## License
 

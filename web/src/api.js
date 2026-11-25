@@ -39,6 +39,9 @@ export const endpoints = {
   classifyRepos: (all = false) =>
     api('/api/repositories/ai-classify', { method: 'POST', body: JSON.stringify({ all }) }),
   categories: () => api('/api/categories'),
+  trending: (period, limit = 10) => api(`/api/trending?${new URLSearchParams({ period, limit })}`),
+  toggleStar: (fullName, starred) =>
+    api('/api/trending/star', { method: 'POST', body: JSON.stringify({ full_name: fullName, starred }) }),
   tags: () => api('/api/tags'),
   createTag: (name, color) =>
     api('/api/tags', { method: 'POST', body: JSON.stringify({ name, color }) }),

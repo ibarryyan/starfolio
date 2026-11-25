@@ -358,6 +358,72 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
 
 ---
 
+## Trending 星榜
+
+GitHub 没有官方的 trending API，这两个接口读取**官方 Trending 页面**并解析成结构化数据。服务端按周期缓存 10 分钟，多个访客共享同一份快照，不会每次请求都去打 GitHub。
+
+### `GET /api/trending`
+
+返回某个周期的 Star 增长榜前十（`limit` 可放宽到 25）。
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `period` | 是 | `daily` / `weekly` / `monthly`，其他值返回 `400` |
+| `limit` | 否 | 1–25，默认 10 |
+
+```jsonc
+{
+  "data": {
+    "period": "daily",
+    "fetched_at": "2026-11-25T11:04:00+08:00",
+    "can_star": true,          // 当前授权的 GitHub token 是否带 public_repo
+    "scope_hint": "",          // can_star=false 时的可操作提示
+    "items": [
+      {
+        "rank": 1,
+        "full_name": "elementalsouls/Claude-BugHunter",
+        "owner": "elementalsouls",
+        "name": "Claude-BugHunter",
+        "description": "A Claude Code skill bundle for bug hunting…",
+        "language": "Python",
+        "language_color": "#3572A5",
+        "stars": 21613,        // 总 Star 数
+        "gained": 1826,        // 本周期新增
+        "html_url": "https://github.com/elementalsouls/Claude-BugHunter",
+        "in_library": false    // 是否已在本人的仓库库中（本地查询，不消耗 GitHub 配额）
+      }
+    ]
+  }
+}
+```
+
+> GitHub 自身的排序是私有热度分，**不严格等于新增 Star 数**，所以榜单顺序以 GitHub 页面为准，`rank` 即页面上从上到下的位置。
+>
+> 上游页面无法解析时返回 `502`；若已有旧快照，则继续返回旧数据而不是报错。
+
+### `POST /api/trending/star`
+
+代表当前登录用户在 GitHub 上加星 / 取消加星，并同步更新本地记录的 `starred` 状态。
+
+```jsonc
+// 请求
+{ "full_name": "owner/repo", "starred": true } // starred=false 表示取消
+// 响应
+{ "data": { "full_name": "owner/repo", "starred": true } }
+```
+
+| 状态 | 场景 |
+| --- | --- |
+| `400` | `full_name` 不是 `owner/repo` 形式，或缺少 `starred` |
+| `401` | 存储的 GitHub token 已失效，需要重新登录 |
+| `403` | 授权缺少 `public_repo`，或触达 GitHub 限流 |
+| `404` | 仓库不存在 / 已转私有 |
+| `502` | 其他 GitHub 调用失败 |
+
+**权限要求**：加星属于写操作，OAuth 必须带 `public_repo`。把 `.env` 里的 `GITHUB_SCOPES` 设为 `read:user public_repo` 后**重新登录**才会生效（旧 token 的范围不会自动扩大）。未具备该范围时，`GET /api/trending` 会返回 `can_star: false` 与 `scope_hint`，前端据此禁用按钮。
+
+---
+
 ## 标签
 
 ### `GET /api/tags`
@@ -418,4 +484,9 @@ curl -b 'starfolio_session=<cookie>' -X POST http://localhost:8080/api/repositor
 curl -b 'starfolio_session=<cookie>' 'http://localhost:8080/api/repositories?q=go&language=Go&page_size=5'
 curl -b 'starfolio_session=<cookie>' -H 'Content-Type: application/json' \
   -d '{"name":"工具链","color":"#a78bfa"}' http://localhost:8080/api/tags
+
+# Trending 星榜（daily / weekly / monthly）
+curl -b 'starfolio_session=<cookie>' 'http://localhost:8080/api/trending?period=daily&limit=10'
+curl -b 'starfolio_session=<cookie>' -H 'Content-Type: application/json' \
+  -d '{"full_name":"obra/superpowers","starred":true}' http://localhost:8080/api/trending/star
 ```

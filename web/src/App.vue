@@ -13,6 +13,7 @@ import TagDialog from './components/TagDialog.vue'
 import NoteDialog from './components/NoteDialog.vue'
 import CategoryDialog from './components/CategoryDialog.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import TrendingBoard from './components/TrendingBoard.vue'
 
 // ── session ──────────────────────────────────────────────────────────
 const booted = ref(false)
@@ -63,6 +64,7 @@ let hideTimer = 0
 const tagDialog = ref({ open: false, repo: null })
 const noteDialog = ref({ open: false, repo: null })
 const categoryDialog = ref({ open: false, repo: null })
+const boardOpen = ref(false)
 const confirmState = ref({ open: false, title: '', message: '', confirmText: '确认', danger: true, action: null })
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
@@ -257,6 +259,7 @@ function onKeydown(e) {
   else if (categoryDialog.value.open) categoryDialog.value.open = false
   else if (noteDialog.value.open) noteDialog.value.open = false
   else if (tagDialog.value.open) tagDialog.value.open = false
+  else if (boardOpen.value) boardOpen.value = false
   else hideHoverNow()
 }
 
@@ -440,6 +443,14 @@ async function saveNote(note) {
 
 function openCategory(repo) { categoryDialog.value = { open: true, repo } }
 
+// Starring is a GitHub-side write: the local library only gains the repo on the
+// next sync, so the message sets that expectation instead of refreshing.
+function onBoardStar({ repo, starred }) {
+  notify(starred
+    ? `已在 GitHub 上 Star ${repo.full_name}，下次同步后会进入星集`
+    : `已取消 Star ${repo.full_name}`)
+}
+
 async function saveCategory(slug) {
   const repo = categoryDialog.value.repo
   if (!repo) return
@@ -555,6 +566,14 @@ function deleteRepo(repo) {
             <button class="link-btn" @click="clearFilters">清除全部</button>
           </template>
           <span class="spacer"></span>
+          <button class="btn btn-sm btn-cyan" @click="boardOpen = true"
+            title="查看 GitHub 今日 / 本周 / 本月 Star 增长榜前十">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z" />
+              <path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3" />
+            </svg>
+            Trending 星榜
+          </button>
           <button class="btn btn-sm btn-cyan" data-mobile-hide :disabled="classifying || !aiConfigured"
             title="让 AI 按固定类别整理仓库" @click="classifyRepos">
             <span v-if="classifying" class="spinner" style="width: 12px; height: 12px; border-width: 1.5px"></span>
@@ -611,6 +630,8 @@ function deleteRepo(repo) {
     <ConfirmDialog :open="confirmState.open" :title="confirmState.title" :message="confirmState.message"
       :confirm-text="confirmState.confirmText" :danger="confirmState.danger"
       @cancel="confirmState.open = false" @confirm="runConfirm" />
+
+    <TrendingBoard :open="boardOpen" @close="boardOpen = false" @starred="onBoardStar" />
 
     <RepoSummaryCard v-if="hover.open && hover.repo" :repo="hover.repo" :rect="hover.rect"
       :ai-enabled="aiConfigured" @enter="keepHover" @leave="onRepoLeave" />

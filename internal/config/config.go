@@ -80,7 +80,9 @@ func Load() (Config, error) {
 			ClientID:     env("GITHUB_CLIENT_ID", ""),
 			ClientSecret: env("GITHUB_CLIENT_SECRET", ""),
 			RedirectURL:  env("GITHUB_REDIRECT_URL", "http://localhost:"+port+"/api/auth/callback"),
-			Scopes:       strings.Fields(env("GITHUB_SCOPES", "read:user")),
+			// public_repo is required to star a repository on the user's behalf
+			// from the trending board; read:user alone is read-only.
+			Scopes: strings.Fields(env("GITHUB_SCOPES", "read:user public_repo")),
 		},
 		AI: AI{
 			APIKey:  strings.TrimSpace(env("DEEPSEEK_API_KEY", "")),
