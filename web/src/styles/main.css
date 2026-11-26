@@ -588,6 +588,47 @@ select.input option {
   white-space: nowrap;
 }
 
+/* GitHub source link — pinned to the right edge after the action cluster, so it
+   reads as the "about this project" exit rather than another toolbar control. */
+.gh-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(23, 36, 60, 0.45);
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
+  letter-spacing: 0.06em;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    color var(--dur-fast),
+    background var(--dur-fast),
+    border-color var(--dur-fast),
+    box-shadow var(--dur-fast);
+}
+.gh-link svg {
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease);
+}
+.gh-link:hover {
+  color: var(--cyan-soft);
+  border-color: rgba(70, 227, 255, 0.38);
+  background: rgba(70, 227, 255, 0.09);
+  box-shadow: 0 6px 22px rgba(70, 227, 255, 0.16);
+}
+.gh-link:hover svg {
+  transform: translateY(-1px) scale(1.06);
+}
+.gh-link:focus-visible {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 2px;
+}
+
 .app-main {
   max-width: 1560px;
   margin: 0 auto;
@@ -1675,6 +1716,14 @@ button.side-title {
   .user-name {
     display: none;
   }
+  /* Icon-only GitHub link below the desktop breakpoint — the label costs a
+     whole toolbar slot once the search field moves to its own row. */
+  .gh-link span {
+    display: none;
+  }
+  .gh-link {
+    padding: 0 10px;
+  }
   .brand {
     border-right: none;
     padding-right: 0;
@@ -1699,6 +1748,20 @@ button.side-title {
 }
 @media (max-width: 620px) {
   /* Three deliberate header rows on phones: brand / search / controls. */
+  .header-inner {
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    gap: 12px;
+  }
+  /* Brand row keeps the GitHub link at its right edge. Left in the wrapping
+     actions row it dropped alone onto a fourth line — a whole row of the first
+     screen spent on one icon. */
+  .gh-link {
+    order: 1;
+    margin-left: auto;
+    height: 32px;
+    padding: 0 10px;
+  }
   .header-actions {
     order: 4;
     width: 100%;
@@ -1798,6 +1861,10 @@ button.side-title {
   .page-btn {
     min-width: 44px;
     height: 44px;
+  }
+  .gh-link {
+    height: 44px;
+    padding: 0 13px;
   }
   .swatch {
     width: 30px;
