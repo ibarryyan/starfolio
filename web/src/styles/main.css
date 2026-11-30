@@ -815,7 +815,7 @@ button.side-title {
   position: relative;
   overflow: hidden;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   margin-bottom: 18px;
 }
 .readout::before {
@@ -1479,6 +1479,32 @@ button.side-title {
   letter-spacing: 0.06em;
   color: var(--faint);
 }
+
+/* Social proof line on the login screen: a quiet counter, not a banner. Amber
+   tint keeps it from reading as an empty input next to the primary button. */
+.login-users {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 24px;
+  padding: 7px 13px 7px 11px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 180, 87, 0.22);
+  background: rgba(255, 180, 87, 0.07);
+}
+.login-users .lu-num {
+  font: 600 16px/1 var(--font-display);
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--amber-soft);
+  text-shadow: 0 0 18px rgba(255, 180, 87, 0.3);
+}
+.login-users .lu-text {
+  font: 400 11px/1 var(--mono);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
 .feat-list {
   margin: 38px 0 0;
   padding: 0;
@@ -1735,14 +1761,27 @@ button.side-title {
   .repo-card::after {
     display: none;
   }
+  /* Five cells don't divide into three columns: in a 3-col grid the second row
+     ends with an empty third of the bar. Six columns with the last two cells
+     spanning three each gives 3 on top and 2 halves below — full width, no
+     dead space. */
   .readout {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(6, 1fr);
   }
-  .readout-cell:nth-child(3) {
+  .readout-cell {
+    grid-column: span 2;
+  }
+  .readout-cell:nth-child(4),
+  .readout-cell:nth-child(5) {
+    grid-column: span 3;
+  }
+  /* Row two starts fresh: its first cell drops the left divider, both carry the
+     horizontal rule that separates the rows. */
+  .readout-cell:nth-child(4) {
     border-left: none;
     border-top: 1px solid var(--hair);
   }
-  .readout-cell:nth-child(4) {
+  .readout-cell:nth-child(5) {
     border-top: 1px solid var(--hair);
   }
 }
@@ -1800,29 +1839,38 @@ button.side-title {
   .readout-value {
     font-size: 24px;
   }
-  /* Phones: the 2x2 readout cost ~130px of the first screen for four numbers.
-     Flatten it into one dense strip so a repo card starts above the fold. */
+  /* Phones: the stacked readout cost the whole first screen for a handful of
+     numbers. Flatten it into one dense strip so a repo card starts above the
+     fold. Five cells share the row, so each one carries only the value. */
   .readout {
-    grid-template-columns: repeat(4, auto);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     margin-bottom: 12px;
   }
+  /* Reset the tablet spans: with 5 columns a span of 2/3 would push cells onto
+     extra rows and break the single-strip layout. */
+  .readout-cell,
+  .readout-cell:nth-child(4),
+  .readout-cell:nth-child(5) {
+    grid-column: auto;
+  }
   .readout-cell {
-    padding: 9px 10px 8px;
+    padding: 9px 7px 8px;
   }
-  .readout-cell + .readout-cell {
+  .readout-cell + .readout-cell,
+  .readout-cell:nth-child(4),
+  .readout-cell:nth-child(5) {
     border-left: 1px solid var(--hair);
-    border-top: none;
-  }
-  .readout-cell:nth-child(3) {
-    border-left: 1px solid var(--hair);
-    border-top: none;
-  }
-  .readout-cell:nth-child(4) {
     border-top: none;
   }
   .readout-key {
-    font-size: 8px;
-    letter-spacing: 0.1em;
+    /* Five cells leave ~63px of content on a 420px phone; at 8px/0.1em the
+     thirteen-character labels wrap onto a second line. Tighten to 7.5px/0.06em
+     so "repos tracked" and "ai classified" still fit on one line. */
+    font-size: 7.5px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .readout-value {
     margin-top: 5px;
@@ -1839,6 +1887,41 @@ button.side-title {
      toolbar keeps only the two actions it uniquely owns. */
   .toolbar .btn[data-mobile-hide] {
     display: none;
+  }
+}
+
+/* Below ~430px neither row fits at its desktop size. Measured: "743 repos"
+   needs 63.6px at 17px, but a cell only offers 63.2 at 420px and 59.2 at 400px
+   — the unit word wrapped onto a second line and the bar grew 48→65px. Step
+   the value down first (15px/8px needs 56.7px), keeping the count legible. */
+@media (max-width: 430px) {
+  .readout-key {
+    font-size: 7px;
+    letter-spacing: 0.02em;
+  }
+  .readout-value {
+    font-size: 15px;
+  }
+  .readout-unit {
+    font-size: 8px;
+  }
+}
+/* Under ~392px even 15px is too wide for the 71px cell. One more step plus
+   tighter side padding (5px buys 4px back) keeps the strip on a single row
+   down to 360px phones — the narrowest width worth supporting. */
+@media (max-width: 392px) {
+  .readout-cell {
+    padding: 9px 5px 8px;
+  }
+  .readout-key {
+    font-size: 6.5px;
+    letter-spacing: 0;
+  }
+  .readout-value {
+    font-size: 14px;
+  }
+  .readout-unit {
+    font-size: 7.5px;
   }
 }
 

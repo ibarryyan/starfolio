@@ -88,10 +88,18 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) appConfig(w http.ResponseWriter, _ *http.Request) {
+	// A missing count must not break the config call the SPA boots from: the
+	// readout simply falls back to "—" instead of blocking sign-in.
+	users, err := s.Store.CountUsers()
+	if err != nil {
+		s.Log.Warn("count users failed", "err", err)
+		users = -1
+	}
 	ok(w, map[string]any{
 		"product":          "Starfolio",
 		"oauth_configured": s.Cfg.GitHub.IsConfigured(),
 		"ai_configured":    s.AI.Enabled(),
+		"user_count":       users,
 	})
 }
 

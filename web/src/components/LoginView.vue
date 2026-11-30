@@ -4,6 +4,7 @@ import BrandMark from './BrandMark.vue'
 defineProps({
   oauthConfigured: { type: Boolean, default: false },
   authError: { type: String, default: '' },
+  userCount: { type: Number, default: -1 },
 })
 </script>
 
@@ -29,6 +30,13 @@ defineProps({
           </a>
           <button v-else class="btn cta" disabled>等待配置 GitHub OAuth</button>
           <span class="hint">只读取你的 public star 列表 · 可随时撤销</span>
+        </div>
+
+        <!-- Social proof sits above the feature list: a first-time visitor asks
+             "does anyone else use this?" before they read what it does. -->
+        <div v-if="userCount >= 0" class="login-users">
+          <span class="lu-num">{{ userCount }}</span>
+          <span class="lu-text">位星友已在这里整理自己的 Star</span>
         </div>
 
         <ul class="feat-list">

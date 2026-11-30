@@ -21,6 +21,9 @@ const user = ref(null)
 const oauthConfigured = ref(false)
 const aiConfigured = ref(false)
 const authError = ref('')
+// Platform-wide head count, shown as social proof on the login screen and in
+// the readout. -1 means "could not read it"; the UI prints "—" rather than 0.
+const userCount = ref(-1)
 
 // ── filters & data ───────────────────────────────────────────────────
 const q = ref('')
@@ -236,6 +239,7 @@ async function onMountedInit() {
     const cfg = await endpoints.config()
     oauthConfigured.value = cfg.oauth_configured
     aiConfigured.value = !!cfg.ai_configured
+    userCount.value = Number.isFinite(cfg.user_count) && cfg.user_count >= 0 ? cfg.user_count : -1
     try {
       const me = await endpoints.me()
       user.value = me.user
@@ -508,7 +512,8 @@ function deleteRepo(repo) {
     <span class="label" style="margin-top: 16px">initializing star map</span>
   </div>
 
-  <LoginView v-else-if="!user" :oauth-configured="oauthConfigured" :auth-error="authError" />
+  <LoginView v-else-if="!user" :oauth-configured="oauthConfigured" :auth-error="authError"
+    :user-count="userCount" />
 
   <div v-else class="shell">
     <AppHeader v-model:q="q" v-model:sort="sort" :user="user" :syncing="syncing"
@@ -547,6 +552,17 @@ function deleteRepo(repo) {
             <div class="readout-key">ai classified</div>
             <div class="readout-value">
               <TickerNum :value="classifiedCount" /><span class="readout-unit">/ {{ libraryCount }}</span>
+            </div>
+          </div>
+          <!-- The four cells to its left describe *your* library; this one is
+               the whole instance. "joined" keeps it from reading as a stat
+               about your own data. -->
+          <div class="readout-cell">
+            <div class="readout-key">users</div>
+            <div class="readout-value">
+              <TickerNum v-if="userCount >= 0" :value="userCount" />
+              <span v-else>—</span>
+              <span class="readout-unit">joined</span>
             </div>
           </div>
         </div>

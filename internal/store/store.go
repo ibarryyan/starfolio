@@ -117,3 +117,11 @@ func (s *Store) GetUser(id uint) (*User, error) {
 	}
 	return &u, nil
 }
+
+// CountUsers returns how many GitHub accounts have ever signed in. It backs the
+// public "users" readout, so it must stay cheap: one COUNT over a small table.
+func (s *Store) CountUsers() (int64, error) {
+	var n int64
+	err := s.DB.Model(&User{}).Count(&n).Error
+	return n, err
+}
