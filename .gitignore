@@ -90,6 +90,8 @@ temp/
 # --- 本地工具数据 ---
 # 本地 AI 助手的记忆与会话数据
 .workbuddy/
+# 本地数据分析工具（纯前端页面，不属于产品代码）
+local-tools/
 # 本地 Compose 覆盖文件
 docker-compose.override.yml
 
