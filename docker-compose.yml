@@ -29,6 +29,10 @@ services:
       DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-chat}
       DEEPSEEK_TIMEOUT: ${DEEPSEEK_TIMEOUT:-60}
+      # The report switch has to be listed here too: this block is an explicit
+      # allowlist, so a variable added to .env alone never reaches the container.
+      ENABLE_YEAR_REPORT: ${ENABLE_YEAR_REPORT:-false}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
     volumes:
       - starfolio-data:/app/data
       - starfolio-logs:/app/logs
