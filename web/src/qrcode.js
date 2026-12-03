@@ -404,17 +404,46 @@ export function encodeQR(text) {
   return { size, modules: grid.modules.map((row) => row.map((v) => !!v)) };
 }
 
-// drawQRCode paints the code on a light tile. A QR on the card's near-black
-// background would not scan, so the tile is part of the API rather than the
-// caller's problem.
-export function drawQRCode(ctx, text, { x, y, size, padding = 18, radius = 16 } = {}) {
+// drawQRCode paints the code on a light tile. A QR on a dark background would
+// not scan, so the tile is part of the API rather than the caller's problem.
+//
+// The tile colours are parameters because the card's own ground moved: on a
+// dark card the quiet zone was itself the contrast, while on a pale card the
+// tile has to be drawn *lighter* than the page — pure white plus a hairline and
+// a soft shadow — or the code dissolves into the background it sits on.
+export function drawQRCode(ctx, text, {
+  x, y, size, padding = 18, radius = 16,
+  tile = '#f4f8ff',
+  tileBorder = null,
+  moduleColor = '#04060d',
+  shadow = false,
+} = {}) {
   const qr = encodeQR(text);
   const moduleSize = (size - padding * 2) / qr.size;
 
   ctx.save();
-  ctx.fillStyle = '#f4f8ff';
-  ctx.beginPath();
   const r = Math.min(radius, size / 2);
+
+  // Shadow before the tile: a shadow drawn after a fill would sit on top of it.
+  if (shadow) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(10,27,51,0.22)';
+    ctx.shadowBlur = 26;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = tile;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + size, y, x + size, y + size, r);
+    ctx.arcTo(x + size, y + size, x, y + size, r);
+    ctx.arcTo(x, y + size, x, y, r);
+    ctx.arcTo(x, y, x + size, y, r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.fillStyle = tile;
+  ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + size, y, x + size, y + size, r);
   ctx.arcTo(x + size, y + size, x, y + size, r);
@@ -423,7 +452,14 @@ export function drawQRCode(ctx, text, { x, y, size, padding = 18, radius = 16 } 
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#04060d';
+  // Hairline: a white tile on a near-white card has no edge without it.
+  if (tileBorder) {
+    ctx.strokeStyle = tileBorder;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = moduleColor;
   for (let row = 0; row < qr.size; row++) {
     for (let col = 0; col < qr.size; col++) {
       if (!qr.modules[row][col]) continue;

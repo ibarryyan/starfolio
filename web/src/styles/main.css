@@ -2048,8 +2048,12 @@ button.side-title {
   height: auto;
   display: block;
   border-radius: var(--radius);
-  border: 1px solid rgba(70, 227, 255, 0.16);
-  background: var(--ink);
+  /* The card is pale blue, so the frame is a light hairline rather than the
+     site's cyan glow: a glowing border around a white card reads as a broken
+     asset and fights the image itself. */
+  border: 1px solid rgba(10, 27, 51, 0.12);
+  background: #eaf3ff;
+  box-shadow: 0 18px 44px rgba(4, 20, 48, 0.18);
   transition: opacity var(--dur-fast) var(--ease);
 }
 
