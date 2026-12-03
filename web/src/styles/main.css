@@ -677,6 +677,13 @@ button.side-title {
   text-align: left;
   cursor: pointer;
 }
+/* The title is a <div role="button"> rather than a real button (some headers
+   hold a nested control), so it needs the focus ring a button gets for free. */
+.side-title:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
 .side-title .chev {
   flex: none;
   color: var(--faint);
@@ -685,10 +692,36 @@ button.side-title {
 .side-block.collapsed .chev {
   transform: rotate(-90deg);
 }
-/* Accordion mode (phones only): collapse everything below the header so the
-   first repo card is reachable without scrolling past four filter panels. */
-.sidebar.accordion .side-block.collapsed > :not(.side-title) {
+/* Collapse everything below the header. `.accordion` covers phones, where the
+   default is only one open block; `.foldable` carries the user's own folds,
+   which exist at every width. */
+.sidebar.accordion .side-block.collapsed > :not(.side-title),
+.side-block.foldable.collapsed > :not(.side-title) {
   display: none;
+}
+/* A folded block should read as one row, not as a padded empty panel. */
+.side-block.foldable.collapsed,
+.sidebar.accordion .side-block.collapsed {
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+.side-block.collapsed > .side-title {
+  margin-bottom: 0;
+}
+/* What the folded section is still filtering on. Ellipsised because language
+   names and category names can be long and the row also holds a count and a
+   chevron. */
+.fold-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  /* No letter-spacing here: the row also holds a count and a chevron, and the
+     longest category names ("DevOps / 基础设施") only just fit without it. */
+  font: 500 10.5px/1.4 var(--mono);
+  color: var(--cyan-soft);
 }
 .filter-list {
   display: flex;

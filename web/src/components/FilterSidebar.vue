@@ -41,21 +41,78 @@ const openSections = ref({ status: true, ai: true, languages: false, tags: false
 
 // On phones even one expanded list eats the whole first screen, so only status
 // stays open there; on tablets status + categories fit above the fold.
-let phone = false
 function syncPhone() {
-  phone = window.matchMedia('(max-width: 620px)').matches
-  if (phone) openSections.value.ai = false
-  else openSections.value.ai = true
+  const phone = window.matchMedia('(max-width: 620px)').matches
+  openSections.value.ai = !phone
 }
 
-function toggle(name) {
-  if (!isMobile.value) return
-  openSections.value[name] = !openSections.value[name]
+// Folding on a wide screen is a manual, remembered action. All four blocks fold
+// there — the two long lists are the usual targets, but collapsing a block you
+// are not using should never be a dead end.
+const FOLDABLE = ['status', 'ai', 'languages', 'tags']
+const FOLD_KEY = 'starfolio.sidebar.folded'
+const SECTION_NAMES = FOLDABLE
+
+function loadFolded() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FOLD_KEY) || '{}')
+    const out = {}
+    // Only booleans for known sections: a stale or hand-edited value must not
+    // be able to render a section in an undefined state.
+    for (const name of SECTION_NAMES) {
+      if (typeof parsed?.[name] === 'boolean') out[name] = parsed[name]
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+function saveFolded() {
+  try {
+    localStorage.setItem(FOLD_KEY, JSON.stringify(folded.value))
+  } catch {
+    // Storage can be blocked (private mode): folding still works this session.
+  }
+}
+
+// Explicit folds beat the per-breakpoint defaults, so a section the user closed
+// by hand stays closed when the window is resized.
+const folded = ref(loadFolded())
+
+function canFold(name) {
+  return isMobile.value || FOLDABLE.includes(name)
 }
 
 function sectionOpen(name) {
+  if (typeof folded.value[name] === 'boolean') return !folded.value[name]
   return !isMobile.value || openSections.value[name]
 }
+
+function toggle(name) {
+  if (!canFold(name)) return
+  folded.value = { ...folded.value, [name]: sectionOpen(name) }
+  saveFolded()
+}
+
+function onTitleKey(e, name) {
+  // The 02 header wraps a real button; its Enter/Space must not fold the section.
+  if (e.target !== e.currentTarget) return
+  if (e.key !== 'Enter' && e.key !== ' ') return
+  e.preventDefault()
+  toggle(name)
+}
+
+// A folded section still filters the list, so the header has to say so —
+// otherwise the results look arbitrarily narrowed with nothing on screen
+// explaining why. Empty string = no filter, which must not render a hint.
+const activeHint = computed(() => ({
+  ai: props.categories.find((c) => c.slug === category.value)?.name || '',
+  languages: language.value,
+  tags: props.tags.find((t) => String(t.id) === tagId.value)?.name || '',
+  // "全部仓库" is the unfiltered state; echoing it would just be noise.
+  status: starred.value ? (statusOptions.find((o) => o.value === starred.value)?.label || '') : '',
+}))
 
 let mq
 let mqPhone
@@ -79,13 +136,18 @@ onUnmounted(() => {
 
 <template>
   <aside class="sidebar" :class="{ accordion: isMobile }">
-    <section class="side-block panel" :class="{ collapsed: !sectionOpen('status') }">
-      <button class="side-title" :class="{ tappable: isMobile }" @click="toggle('status')">
+    <section class="side-block panel" :class="{ collapsed: !sectionOpen('status'), foldable: canFold('status') }">
+      <div class="side-title" :class="{ tappable: canFold('status') }"
+        :role="canFold('status') ? 'button' : null" :tabindex="canFold('status') ? 0 : null"
+        :aria-expanded="canFold('status') ? sectionOpen('status') : null"
+        @click="toggle('status')" @keydown="onTitleKey($event, 'status')">
         <span class="label">01 · status</span>
+        <span v-if="!sectionOpen('status') && activeHint.status" class="fold-hint"
+          :title="activeHint.status">{{ activeHint.status }}</span>
         <span class="mono" style="font-size: 10.5px; color: var(--amber-soft)">{{ total }}</span>
-        <svg v-if="isMobile" class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
+        <svg v-if="canFold('status')" class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9" /></svg>
-      </button>
+      </div>
       <div class="filter-list">
         <button v-for="opt in statusOptions" :key="opt.value" class="filter-item"
           :class="{ active: starred === opt.value }" @click="starred = opt.value">
@@ -106,15 +168,23 @@ onUnmounted(() => {
       </button>
     </section>
 
-    <section class="side-block panel" :class="{ collapsed: !sectionOpen('ai') }">
-      <div class="side-title" :class="{ tappable: isMobile }" @click="toggle('ai')">
+    <section class="side-block panel" :class="{ collapsed: !sectionOpen('ai'), foldable: canFold('ai') }">
+      <div class="side-title" :class="{ tappable: canFold('ai') }" :role="canFold('ai') ? 'button' : null"
+        :tabindex="canFold('ai') ? 0 : null" :aria-expanded="canFold('ai') ? sectionOpen('ai') : null"
+        @click="toggle('ai')" @keydown="onTitleKey($event, 'ai')">
         <span class="label">02 · ai 分类</span>
-        <button class="mini-btn" :disabled="classifying || !aiEnabled" title="让 AI 按固定类别整理仓库"
-          @click.stop="emit('classify')">
+        <!-- The active category stays visible while folded, so the header
+             explains the narrowing instead of hiding it. -->
+        <span v-if="!sectionOpen('ai') && activeHint.ai" class="fold-hint" :title="activeHint.ai">{{ activeHint.ai }}</span>
+        <!-- Folded, the classify button has nothing to act on and no progress to
+             show; keeping it would squeeze the active-category hint into an
+             ellipsis. It returns with the list. -->
+        <button v-if="sectionOpen('ai')" class="mini-btn" :disabled="classifying || !aiEnabled"
+          title="让 AI 按固定类别整理仓库" @click.stop="emit('classify')">
           <span v-if="classifying" class="spinner" style="width: 10px; height: 10px; border-width: 1.5px"></span>
           <span v-else>一键分类</span>
         </button>
-        <svg v-if="isMobile" class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
+        <svg v-if="canFold('ai')" class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9" /></svg>
       </div>
       <div class="category-hint">
@@ -136,13 +206,18 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <section class="side-block panel" :class="{ collapsed: !sectionOpen('languages') }">
-      <button class="side-title" :class="{ tappable: isMobile }" @click="toggle('languages')">
+    <section class="side-block panel" :class="{ collapsed: !sectionOpen('languages'), foldable: canFold('languages') }">
+      <div class="side-title" :class="{ tappable: canFold('languages') }"
+        :role="canFold('languages') ? 'button' : null" :tabindex="canFold('languages') ? 0 : null"
+        :aria-expanded="canFold('languages') ? sectionOpen('languages') : null"
+        @click="toggle('languages')" @keydown="onTitleKey($event, 'languages')">
         <span class="label">03 · languages</span>
+        <span v-if="!sectionOpen('languages') && activeHint.languages" class="fold-hint"
+          :title="activeHint.languages">{{ activeHint.languages }}</span>
         <span class="mono" style="font-size: 10.5px; color: var(--faint)">{{ languages.length }}</span>
-        <svg v-if="isMobile" class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
+        <svg v-if="canFold('languages')" class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9" /></svg>
-      </button>
+      </div>
       <div class="filter-list">
         <button class="filter-item" :class="{ active: language === '' }" @click="language = ''">全部语言</button>
         <button v-for="lang in languages" :key="lang" class="filter-item"
@@ -153,15 +228,19 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <section class="side-block panel" :class="{ collapsed: !sectionOpen('tags') }">
-      <div class="side-title" :class="{ tappable: isMobile }" @click="toggle('tags')">
+    <section class="side-block panel" :class="{ collapsed: !sectionOpen('tags'), foldable: canFold('tags') }">
+      <div class="side-title" :class="{ tappable: canFold('tags') }"
+        :role="canFold('tags') ? 'button' : null" :tabindex="canFold('tags') ? 0 : null"
+        :aria-expanded="canFold('tags') ? sectionOpen('tags') : null"
+        @click="toggle('tags')" @keydown="onTitleKey($event, 'tags')">
         <span class="label">04 · tags</span>
+        <span v-if="!sectionOpen('tags') && activeHint.tags" class="fold-hint" :title="activeHint.tags">{{ activeHint.tags }}</span>
         <button class="icon-btn" style="width: 24px; height: 24px" title="管理标签" @click.stop="emit('manage-tags')">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
           </svg>
         </button>
-        <svg v-if="isMobile" class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
+        <svg v-if="canFold('tags')" class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
           stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9" /></svg>
       </div>
       <div class="filter-list">
