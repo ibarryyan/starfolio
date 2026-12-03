@@ -26,7 +26,19 @@ type Config struct {
 	LogRotate     string // hour / day
 	GitHub        GitHub
 	AI            AI
+	YearReport    YearReport
 }
+
+// YearReport gates the share-card feature. It ships off by default: the card
+// is a public-facing artefact, and an operator may want to keep it dark while
+// the numbers or the layout are still moving.
+type YearReport struct {
+	Enable  bool
+	SiteURL string // printed on the card and encoded into its QR code
+}
+
+// Enabled reports whether the yearly report may be shown at all.
+func (y YearReport) Enabled() bool { return y.Enable && y.SiteURL != "" }
 
 // AI holds the DeepSeek credentials. DeepSeek exposes an OpenAI-compatible
 // chat completions API, so any compatible gateway can be used via BaseURL.
@@ -92,6 +104,17 @@ func Load() (Config, error) {
 		},
 	}
 
+	// Report is off unless both the switch and a public URL are present: a card
+	// whose QR code points at localhost is worse than no card at all.
+	enableReport, err := envBool("ENABLE_YEAR_REPORT", false)
+	if err != nil {
+		return c, err
+	}
+	c.YearReport = YearReport{
+		Enable:  enableReport,
+		SiteURL: strings.TrimRight(strings.TrimSpace(env("PUBLIC_BASE_URL", "")), "/"),
+	}
+
 	// Cookie security follows the callback URL unless explicitly overridden.
 	if v := os.Getenv("COOKIE_SECURE"); v != "" {
 		b, err := strconv.ParseBool(v)
@@ -129,4 +152,18 @@ func env(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// envBool parses a boolean flag, rejecting garbage instead of silently
+// treating a typo like "ture" as false.
+func envBool(key string, fallback bool) (bool, error) {
+	v, ok := os.LookupEnv(key)
+	if !ok || v == "" {
+		return fallback, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false, got %q", key, v)
+	}
+	return b, nil
 }

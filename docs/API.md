@@ -48,10 +48,14 @@ Base URL：`http://localhost:8080`（生产环境换成自己的域名）。所�
 前端启动配置，无需登录。
 
 ```json
-{ "data": { "product": "Starfolio", "oauth_configured": true, "ai_configured": true } }
+{ "data": { "product": "Starfolio", "oauth_configured": true, "ai_configured": true,
+            "user_count": 6, "year_report_enabled": true,
+            "site_url": "https://starfolio.yantongxue.work" } }
 ```
 
 `oauth_configured=false` 时前端登录页会显示 `.env` 配置指引；`ai_configured=false` 时 AI 接口返回 `503`。
+
+`year_report_enabled` 只有在 `ENABLE_YEAR_REPORT=true` 且 `PUBLIC_BASE_URL` 非空时才为 `true`，前端据此决定是否渲染工具栏的「年度报告」按钮；`site_url` 是卡片刻印并编码进二维码的地址。
 
 ---
 
@@ -398,7 +402,43 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
 
 ---
 
-## Trending 星榜
+## 年度报告
+
+### `GET /api/report/year`
+
+返回某一年收藏的统计口径，供前端绘制分享卡片。需要登录。
+
+**受开关控制**：`ENABLE_YEAR_REPORT=true` 且 `PUBLIC_BASE_URL` 非空时才开放，否则一律返回 `404`（不区分「未登录」与「功能关闭」之外的信息）。
+
+| 参数 | 必填 | 说明 |
+| --- | --- | --- |
+| `year` | 否 | 目标年份，缺省或非法值回落当前年；超出 `2008–2100` 返回 `400` |
+
+年份按**东八区自然年**划分：Star 在库里是 UTC 瞬时，北京时间 1 月 1 日 00:30 收藏的仓库属于当年，不会因 UTC 换算落到上一年。
+
+```json
+{ "data": {
+    "year": 2026, "total": 23, "kept": 23,
+    "active_days": 21, "longest_streak": 1,
+    "busiest_day": "2026-01-22", "busiest_count": 2,
+    "months": [5, 0, 4, 1, 0, 3, 3, 1, 1, 2, 3, 0],
+    "languages": [{ "label": "TypeScript", "count": 9 }],
+    "categories": [{ "label": "ai", "count": 13 }],
+    "uncategorized": 2, "sum_stars": 944032,
+    "top_repo": { "full_name": "openclaw/openclaw", "stargazers": 395172 },
+    "first_repo": { "full_name": "co-pine/ai-excalidraw", "starred_at": "2026-01-05" } } }
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `total` / `kept` | 当年收藏数 / 其中至今仍在库的数量 |
+| `active_days` / `longest_streak` | 有收藏动作的天数 / 最长连续天数 |
+| `busiest_day` / `busiest_count` | 单日收藏最多的日期与数量；`total=0` 时为空字符串与 `0` |
+| `months` | 固定 12 个桶，1 月起 |
+| `languages` / `categories` | 各取前 5 名 |
+| `uncategorized` | **剩余桶**：既包含尚未分类的仓库，也包含被前 5 名截断掉的小分类。`categories + uncategorized` 恒等于 `total`，卡片据此保证色条铺满整条 |
+
+---
 
 GitHub 没有官方的 trending API，这两个接口读取**官方 Trending 页面**并解析成结构化数据。服务端按周期缓存 10 分钟，多个访客共享同一份快照，不会每次请求都去打 GitHub。
 

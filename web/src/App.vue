@@ -131,6 +131,10 @@ const noteDialog = ref({ open: false, repo: null })
 const categoryDialog = ref({ open: false, repo: null })
 const boardOpen = ref(false)
 const reportOpen = ref(false)
+// The yearly report is an operator-gated feature: the flag comes from the
+// server so a config change takes effect without rebuilding the SPA.
+const yearReportEnabled = ref(false)
+const siteURL = ref('')
 const confirmState = ref({ open: false, title: '', message: '', confirmText: '确认', danger: true, action: null })
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
@@ -307,6 +311,8 @@ async function onMountedInit() {
     oauthConfigured.value = cfg.oauth_configured
     aiConfigured.value = !!cfg.ai_configured
     userCount.value = Number.isFinite(cfg.user_count) && cfg.user_count >= 0 ? cfg.user_count : -1
+    yearReportEnabled.value = !!cfg.year_report_enabled
+    siteURL.value = cfg.site_url || ''
     try {
       const me = await endpoints.me()
       user.value = me.user
@@ -699,7 +705,7 @@ function purgeUnstarred() {
             </span>
             <span class="ms-label">3D 星图</span>
           </button>
-          <button class="btn btn-sm btn-cyan" @click="reportOpen = true"
+          <button v-if="yearReportEnabled" class="btn btn-sm btn-cyan" @click="reportOpen = true"
             title="生成今年的收藏统计，可保存成竖版图片分享">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M4 20V9M10 20V4M16 20v-7M22 20v-3" />
@@ -790,7 +796,7 @@ function purgeUnstarred() {
 
     <TrendingBoard :open="boardOpen" :ai-enabled="aiConfigured" @close="boardOpen = false" @starred="onBoardStar" />
     <YearReportDialog :open="reportOpen" :user-name="user?.name || user?.login || ''"
-      @close="reportOpen = false" />
+      :site-url="siteURL" @close="reportOpen = false" />
 
     <RepoSummaryCard v-if="hover.open && hover.repo" :repo="hover.repo" :rect="hover.rect"
       :ai-enabled="aiConfigured" @enter="keepHover" @leave="onRepoLeave" />

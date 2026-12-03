@@ -131,6 +131,15 @@ func (s *Store) YearReport(userID uint, year int) (*YearStats, error) {
 	stats.LongestStreak = longestStreak(days)
 	stats.Languages = topCounts(langs, 5)
 	stats.Categories = topCounts(cats, 5)
+	// Truncating the tail must not shrink the denominator: the card draws the
+	// interest bar as shares of the whole year, so a dropped sixth category has
+	// to land in the "other" bucket. Otherwise every percentage above it
+	// inflates and the stacked bar stops short of the right edge.
+	for k, v := range cats {
+		if !hasLabel(stats.Categories, k) {
+			stats.Uncategorized += v
+		}
+	}
 	stats.TopRepo, stats.FirstRepo = top, first
 	if stats.Total == 0 {
 		stats.BusiestDay, stats.BusiestCount = "", 0
@@ -191,4 +200,14 @@ func topCounts(m map[string]int, limit int) []LabelCount {
 		out = out[:limit]
 	}
 	return out
+}
+
+// hasLabel reports whether a slug survived the top-N cut.
+func hasLabel(list []LabelCount, label string) bool {
+	for _, item := range list {
+		if item.Label == label {
+			return true
+		}
+	}
+	return false
 }

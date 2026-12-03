@@ -99,10 +99,12 @@ func (s *Server) appConfig(w http.ResponseWriter, _ *http.Request) {
 		users = -1
 	}
 	ok(w, map[string]any{
-		"product":          "Starfolio",
-		"oauth_configured": s.Cfg.GitHub.IsConfigured(),
-		"ai_configured":    s.AI.Enabled(),
-		"user_count":       users,
+		"product":             "Starfolio",
+		"oauth_configured":    s.Cfg.GitHub.IsConfigured(),
+		"ai_configured":       s.AI.Enabled(),
+		"user_count":          users,
+		"year_report_enabled": s.Cfg.YearReport.Enabled(),
+		"site_url":            s.Cfg.YearReport.SiteURL,
 	})
 }
 

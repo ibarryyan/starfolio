@@ -165,6 +165,48 @@ func TestYearReportCountsThenUnstarred(t *testing.T) {
 	}
 }
 
+func TestYearReportKeepsCategoryDenominator(t *testing.T) {
+	s := newTestStore(t)
+	// Seven categories: five survive the top-5 cut, two are dropped. The card
+	// sizes its interest bar from categories + uncategorized, so a truncated
+	// tail has to fall into the remainder bucket. If it silently vanished,
+	// every share would inflate and the stacked bar would stop short of the
+	// right edge.
+	seedYear(t, s, 1, []Repository{
+		{GithubID: 1, FullName: "a/1", Category: "ai", StarredAt: cst(t, 2026, 2, 1, 9, 0)},
+		{GithubID: 2, FullName: "a/2", Category: "ai", StarredAt: cst(t, 2026, 2, 2, 9, 0)},
+		{GithubID: 3, FullName: "a/3", Category: "ai", StarredAt: cst(t, 2026, 2, 3, 9, 0)},
+		{GithubID: 4, FullName: "a/4", Category: "backend", StarredAt: cst(t, 2026, 2, 4, 9, 0)},
+		{GithubID: 5, FullName: "a/5", Category: "backend", StarredAt: cst(t, 2026, 2, 5, 9, 0)},
+		{GithubID: 6, FullName: "a/6", Category: "data", StarredAt: cst(t, 2026, 2, 6, 9, 0)},
+		{GithubID: 7, FullName: "a/7", Category: "frontend", StarredAt: cst(t, 2026, 2, 7, 9, 0)},
+		{GithubID: 8, FullName: "a/8", Category: "systems", StarredAt: cst(t, 2026, 2, 8, 9, 0)},
+		// Two low-ranked categories that the top-5 cut drops.
+		{GithubID: 9, FullName: "a/9", Category: "tools", StarredAt: cst(t, 2026, 2, 9, 9, 0)},
+		{GithubID: 10, FullName: "a/10", Category: "security", StarredAt: cst(t, 2026, 2, 10, 9, 0)},
+	})
+
+	got, err := s.YearReport(1, 2026)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Categories) != 5 {
+		t.Fatalf("categories = %d, want 5", len(got.Categories))
+	}
+	// Every starred repo is either in the top-5 or in the remainder: the two
+	// dropped categories must show up as uncategorized, not disappear.
+	sum := got.Uncategorized
+	for _, c := range got.Categories {
+		sum += c.Count
+	}
+	if sum != got.Total {
+		t.Fatalf("categories+uncategorized = %d, want total %d", sum, got.Total)
+	}
+	if got.Uncategorized != 2 {
+		t.Fatalf("uncategorized = %d, want 2 (tools + security)", got.Uncategorized)
+	}
+}
+
 func TestLongestStreak(t *testing.T) {
 	cases := []struct {
 		days []string

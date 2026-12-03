@@ -6,6 +6,9 @@ import { drawYearCard, cardBlob } from '../reportCard.js'
 const props = defineProps({
   open: { type: Boolean, default: false },
   userName: { type: String, default: '' },
+  // Printed on the card and encoded into its QR code. Comes from the server so
+  // the deployed domain never has to be duplicated in the frontend.
+  siteUrl: { type: String, default: '' },
 })
 const emit = defineEmits(['close'])
 
@@ -33,7 +36,9 @@ async function load() {
   try {
     stats.value = await endpoints.yearReport(year.value)
     await nextTick()
-    if (canvas.value && stats.value) drawYearCard(canvas.value, stats.value, props.userName || '我')
+    if (canvas.value && stats.value) {
+      drawYearCard(canvas.value, stats.value, props.userName || '我', props.siteUrl)
+    }
   } catch (e) {
     error.value = e.message || '生成报告失败'
   } finally {

@@ -7,8 +7,20 @@ import (
 	"testing"
 	"time"
 
+	"starfolio/internal/config"
+	"starfolio/internal/secretbox"
 	"starfolio/internal/store"
 )
+
+// newServerWithReport builds a server with a specific report configuration,
+// reusing the same isolated database helper so the switch can be varied
+// without duplicating setup.
+func newServerWithReport(t *testing.T, yr config.YearReport) (*Server, *store.Store, *secretbox.Box) {
+	t.Helper()
+	s, st, box := newTestServer(t)
+	s.Cfg.YearReport = yr
+	return s, st, box
+}
 
 func cstTime(t *testing.T, y int, m time.Month, d int) *time.Time {
 	t.Helper()
@@ -132,4 +144,51 @@ func TestYearReportRequiresSession(t *testing.T) {
 		t.Fatalf("status = %d, want 401", res.Code)
 	}
 	_ = fmt.Sprint()
+}
+
+// The config switch must be enforced server-side, not just used to hide a
+// button: a disabled feature that still answers the request is only hidden.
+func TestYearReportDisabledByConfig(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  config.YearReport
+	}{
+		{"switch off", config.YearReport{Enable: false, SiteURL: "https://example.test"}},
+		// A card whose QR code points nowhere is worse than no card, so the
+		// switch alone is not enough: the public URL has to be present too.
+		{"no site url", config.YearReport{Enable: true, SiteURL: ""}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, st, box := newServerWithReport(t, c.cfg)
+			ck, user := seedSessionWithCookie(t, st, box, "disabled")
+			if _, err := st.SyncRepos(user.ID, []store.Repository{
+				{GithubID: 1, FullName: "a/x", StarredAt: cstTime(t, 2026, 3, 4)},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			res, body := doReq(t, s, http.MethodGet, "/api/report/year?year=2026", "", ck)
+			if res.Code != http.StatusNotFound {
+				t.Fatalf("status = %d, want 404 (%s)", res.Code, body)
+			}
+
+			// And the SPA is told the feature is off, so no button is rendered.
+			res, body = doReq(t, s, http.MethodGet, "/api/config", "", nil)
+			if res.Code != http.StatusOK {
+				t.Fatalf("config status = %d: %s", res.Code, body)
+			}
+			var payload struct {
+				Data struct {
+					Enabled bool   `json:"year_report_enabled"`
+					SiteURL string `json:"site_url"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal([]byte(body), &payload); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if payload.Data.Enabled {
+				t.Fatalf("year_report_enabled = true, want false")
+			}
+		})
+	}
 }

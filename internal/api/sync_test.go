@@ -25,6 +25,9 @@ func newTestServer(t *testing.T) (*Server, *store.Store, *secretbox.Box) {
 		Driver: "sqlite", DSN: filepath.Join(dir, "t.db"),
 		SessionSecret: "test-secret", GitHub: config.GitHub{},
 		AI: config.AI{},
+		// Report tests run against an enabled feature; the switch gets its own
+		// test so that turning it off is verified rather than assumed.
+		YearReport: config.YearReport{Enable: true, SiteURL: "https://example.test"},
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: slog.LevelError}))
 	st, err := store.Open(cfg, log)
