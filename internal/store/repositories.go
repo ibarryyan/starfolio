@@ -90,8 +90,10 @@ var sortClauses = map[string]string{
 	"category": "starred DESC, category ASC, stargazers DESC, id DESC",
 }
 
-// ListRepos returns a page of repositories plus the total matching count.
-func (s *Store) ListRepos(userID uint, f RepoFilter) ([]Repository, int64, error) {
+// filteredRepoQuery applies the whitelisted search options. Both the paginated
+// list and the star map use it, so a filter can never behave differently in the
+// two views.
+func (s *Store) filteredRepoQuery(userID uint, f RepoFilter) *gorm.DB {
 	q := s.DB.Model(&Repository{}).Where("repositories.user_id = ?", userID)
 	if f.Q != "" {
 		like := "%" + f.Q + "%"
@@ -111,6 +113,12 @@ func (s *Store) ListRepos(userID uint, f RepoFilter) ([]Repository, int64, error
 	} else if f.Starred == "0" {
 		q = q.Where("starred = ?", false)
 	}
+	return q
+}
+
+// ListRepos returns a page of repositories plus the total matching count.
+func (s *Store) ListRepos(userID uint, f RepoFilter) ([]Repository, int64, error) {
+	q := s.filteredRepoQuery(userID, f)
 
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -126,6 +134,40 @@ func (s *Store) ListRepos(userID uint, f RepoFilter) ([]Repository, int64, error
 		Offset((f.Page - 1) * f.PageSize).Limit(f.PageSize).
 		Find(&repos).Error
 	return repos, total, err
+}
+
+// StarNode is the minimum a 3D scene needs from a repository: identity for the
+// tooltip, a weight for the node radius, and the two labels that decide colour
+// and clustering. Nothing else leaves the database for the star map.
+type StarNode struct {
+	ID         uint   `json:"id"`
+	FullName   string `json:"full_name"`
+	Name       string `json:"name"`
+	Owner      string `json:"owner"`
+	Language   string `json:"language"`
+	Category   string `json:"category"`
+	Stargazers int    `json:"stargazers"`
+	Forks      int    `json:"forks"`
+	Starred    bool   `json:"starred"`
+	HTMLURL    string `json:"html_url"`
+}
+
+// StarMap returns every repository matching the filter as a flat node list,
+// ordered by star count so a client can draw the heaviest nodes last. The cap
+// keeps a pathological library from shipping megabytes: nodes past it are the
+// dimmest faint stars, which the scene would draw at a sub-pixel radius anyway.
+func (s *Store) StarMap(userID uint, f RepoFilter, limit int) ([]StarNode, error) {
+	if limit <= 0 {
+		limit = 800
+	}
+	var nodes []StarNode
+	err := s.filteredRepoQuery(userID, f).
+		Select("id", "full_name", "name", "owner", "language", "category",
+			"stargazers", "forks", "starred", "html_url").
+		Order("stargazers DESC, id DESC").
+		Limit(limit).
+		Scan(&nodes).Error
+	return nodes, err
 }
 
 // ListLanguages returns the distinct languages for the filter sidebar.

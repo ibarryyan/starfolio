@@ -30,6 +30,7 @@ export const endpoints = {
     api('/api/sync/settings', { method: 'PUT', body: JSON.stringify(payload) }),
   languages: () => api('/api/repositories/languages'),
   repos: (params) => api(`/api/repositories?${new URLSearchParams(params)}`),
+  starMap: (params = {}) => api(`/api/repositories/starmap?${new URLSearchParams(params)}`),
   patchRepo: (id, payload) =>
     api(`/api/repositories/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteRepo: (id) => api(`/api/repositories/${id}`, { method: 'DELETE' }),

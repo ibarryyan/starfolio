@@ -38,6 +38,26 @@ func (s *Server) listRepos(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// starMap feeds the optional 3D view: one flat node list for the whole library,
+// honouring the same filters as the list so the scene always explains itself.
+func (s *Server) starMap(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := store.RepoFilter{
+		Q: q.Get("q"), Language: q.Get("language"), Starred: q.Get("starred"),
+		Category: q.Get("category"), TagID: uint(intParam(q.Get("tag_id"), 0)),
+	}
+	nodes, err := s.Store.StarMap(sessionFrom(r).User.ID, f, starMapLimit)
+	if err != nil {
+		s.internalErr(w, r, "查询星图失败", err)
+		return
+	}
+	ok(w, map[string]any{"nodes": nodes, "limit": starMapLimit})
+}
+
+// starMapLimit bounds the scene's payload. A library that hits it still renders
+// — the extra rows would have been near-invisible dust.
+const starMapLimit = 800
+
 func (s *Server) listLanguages(w http.ResponseWriter, r *http.Request) {
 	langs, err := s.Store.ListLanguages(sessionFrom(r).User.ID)
 	if err != nil {

@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { endpoints } from './api.js'
 import { CATEGORY_META } from './utils.js'
 import StarField from './components/StarField.vue'
+import StarMap3D from './components/StarMap3D.vue'
 import LoginView from './components/LoginView.vue'
 import AppHeader from './components/AppHeader.vue'
 import FilterSidebar from './components/FilterSidebar.vue'
@@ -52,6 +53,63 @@ const syncing = ref(false)
 const classifying = ref(false)
 const dialogBusy = ref(false)
 const toast = ref({ show: false, msg: '', type: 'success' })
+
+// ── 3D star map (opt-in, default off) ────────────────────────────────
+// The switch is a view preference, not library data: it lives in localStorage
+// so it survives reloads, and the node payload is only fetched while it is on.
+const MAP_PREF_KEY = 'starfolio:map3d'
+const map3d = ref(false)
+const mapNodes = ref([])
+const mapLoading = ref(false)
+let mapReq = 0
+
+function readMapPref() {
+  try {
+    return localStorage.getItem(MAP_PREF_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function setMap3d(on) {
+  map3d.value = on
+  try {
+    localStorage.setItem(MAP_PREF_KEY, on ? '1' : '0')
+  } catch {
+    /* private mode: the switch just won't persist */
+  }
+  hideHoverNow()
+  if (on) loadMap()
+}
+
+// The map is library-wide but honours the active filters, so a filtered scene
+// always explains itself instead of silently showing rows the list hides.
+async function loadMap() {
+  const seq = ++mapReq
+  mapLoading.value = true
+  try {
+    const data = await endpoints.starMap({
+      q: q.value, language: language.value, tag_id: tagId.value,
+      starred: starred.value, category: category.value,
+    })
+    if (seq !== mapReq) return // a newer filter change already won
+    mapNodes.value = data.nodes || []
+  } catch (e) {
+    if (seq === mapReq) {
+      mapNodes.value = []
+      notify(e.message, 'error')
+    }
+  } finally {
+    if (seq === mapReq) mapLoading.value = false
+  }
+}
+
+// Legend clicks double as filters: a category chip narrows both views, and
+// clicking the active chip again clears it (one gesture, one meaning).
+function pickMapGroup(it) {
+  if (it.kind === 'category') category.value = category.value === it.value ? '' : it.value
+  else if (it.kind === 'language') language.value = language.value === it.value ? '' : it.value
+}
 
 // Auto-sync: the switch itself lives on the server. The SPA only mirrors it,
 // and re-reads it on a timer so the countdown and the last-run badge stay fresh.
@@ -166,7 +224,9 @@ async function loadFacets() {
 }
 
 function refresh() {
-  return Promise.all([loadRepos(), loadFacets()])
+  const jobs = [loadRepos(), loadFacets()]
+  if (map3d.value) jobs.push(loadMap())
+  return Promise.all(jobs)
 }
 
 async function loadAutoSync() {
@@ -234,6 +294,7 @@ async function onMountedInit() {
   const params = new URLSearchParams(window.location.search)
   authError.value = params.get('auth_error') || ''
   if (authError.value) window.history.replaceState({}, '', '/')
+  map3d.value = readMapPref()
 
   try {
     const cfg = await endpoints.config()
@@ -247,6 +308,7 @@ async function onMountedInit() {
       await refresh()
       await loadAutoSync()
       if (autoSync.value?.enabled) startAutoPoll()
+      if (map3d.value) await loadMap()
     } catch {
       user.value = null // 401 → show the login screen
     }
@@ -282,6 +344,7 @@ onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
   clearTimeout(hoverTimer)
   clearTimeout(hideTimer)
+  clearTimeout(mapDebounce)
   stopAutoPoll()
 })
 
@@ -290,8 +353,15 @@ watch([q, language, tagId, starred, category, sort], () => {
   page.value = 1
   clearTimeout(debounce)
   debounce = setTimeout(loadRepos, 250)
+  // The map is unfiltered-by-page by design: it re-reads only the active
+  // filters, and only while it is on screen.
+  if (map3d.value) {
+    clearTimeout(mapDebounce)
+    mapDebounce = setTimeout(loadMap, 320)
+  }
 })
 watch(page, loadRepos)
+let mapDebounce = 0
 
 // ── actions ──────────────────────────────────────────────────────────
 async function syncStars() {
@@ -582,6 +652,22 @@ function deleteRepo(repo) {
             <button class="link-btn" @click="clearFilters">清除全部</button>
           </template>
           <span class="spacer"></span>
+          <!-- View switch: off by default, and the only thing that mounts the
+               3D scene. It sits beside the list actions because it changes how
+               the library is read, not what it contains. -->
+          <button class="map-switch" :class="{ on: map3d }" role="switch" :aria-checked="map3d"
+            title="3D 星图：按 Star 数决定大小、按分类决定颜色"
+            @click="setMap3d(!map3d)">
+            <span class="ms-track"><i class="ms-knob"></i></span>
+            <span class="ms-icon" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="3.2" />
+                <ellipse cx="12" cy="12" rx="10" ry="4.6" transform="rotate(-28 12 12)" />
+                <ellipse cx="12" cy="12" rx="10" ry="4.6" transform="rotate(52 12 12)" />
+              </svg>
+            </span>
+            <span class="ms-label">3D 星图</span>
+          </button>
           <button class="btn btn-sm btn-cyan" @click="boardOpen = true"
             title="查看 GitHub 今日 / 本周 / 本月 Star 增长榜前十">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -603,7 +689,24 @@ function deleteRepo(repo) {
           <button class="btn btn-sm" @click="openTagDialog(null)">管理标签</button>
         </div>
 
-        <div v-if="loading" class="empty">
+        <div v-if="map3d" class="map-3d-wrap">
+          <StarMap3D :nodes="mapNodes" :loading="mapLoading" :active-category="category"
+            @pick="pickMapGroup" />
+          <div class="map-3d-foot">
+            <span class="mono map-3d-key">
+              <i class="kdot"><em></em><em></em><em style="width: 3px; height: 3px"></em></i>
+              节点越大 Star 越多 · 颜色 = AI 分类（未分类为灰色）
+            </span>
+            <button class="link-btn" :disabled="mapLoading" @click="loadMap">重新生成星图</button>
+          </div>
+          <!-- The list view's rows are the actual library; switching back is one
+               click, so the footer states the consequence instead of hiding it. -->
+          <div class="map-3d-listbar">
+            <span class="mono">列表视图仍在 · 当前筛选 {{ total }} 个仓库</span>
+            <button class="btn btn-sm" @click="setMap3d(false)">返回列表视图</button>
+          </div>
+        </div>
+        <div v-else-if="loading" class="empty">
           <span class="spinner lg"></span>
           <p>正在读取星图…</p>
         </div>
@@ -623,7 +726,7 @@ function deleteRepo(repo) {
             @hover="onRepoHover" @leave="onRepoLeave" />
         </div>
 
-        <div v-if="totalPages > 1" class="pagination">
+        <div v-if="totalPages > 1 && !map3d" class="pagination">
           <button class="page-btn" :disabled="page <= 1" @click="goPage(page - 1)">‹</button>
           <template v-for="(p, i) in pageList" :key="`${p}-${i}`">
             <span v-if="p === '...'" class="muted mono" style="padding: 0 4px">…</span>
@@ -665,5 +768,141 @@ function deleteRepo(repo) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+}
+
+/* 3D switch: a toggle because the wording "3D 星图" reads as a mode, not an
+   instant action — the knob also makes the default-off state obvious. */
+.map-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 11px 0 9px;
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--faint);
+  font: 500 11px/1 var(--mono);
+  letter-spacing: 0.04em;
+  transition:
+    color var(--dur-fast),
+    border-color var(--dur-fast),
+    background var(--dur-fast),
+    box-shadow var(--dur-fast);
+}
+.map-switch:hover {
+  color: var(--cyan-soft);
+  border-color: rgba(70, 227, 255, 0.3);
+}
+.map-switch.on {
+  color: var(--cyan);
+  border-color: rgba(70, 227, 255, 0.4);
+  background: rgba(70, 227, 255, 0.08);
+  box-shadow: 0 0 20px -6px rgba(70, 227, 255, 0.65);
+}
+.ms-track {
+  position: relative;
+  width: 24px;
+  height: 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.42);
+  flex-shrink: 0;
+  transition:
+    border-color var(--dur-fast),
+    background var(--dur-fast);
+}
+.ms-knob {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+  transition:
+    transform var(--dur-fast) var(--ease),
+    background var(--dur-fast);
+}
+.map-switch.on .ms-track {
+  border-color: rgba(70, 227, 255, 0.5);
+  background: rgba(70, 227, 255, 0.16);
+}
+.map-switch.on .ms-knob {
+  transform: translateX(12px);
+  background: var(--cyan);
+  box-shadow: 0 0 8px rgba(70, 227, 255, 0.75);
+}
+.ms-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.map-switch.on .ms-icon {
+  opacity: 1;
+  filter: drop-shadow(0 0 6px rgba(70, 227, 255, 0.6));
+}
+.ms-label {
+  white-space: nowrap;
+}
+
+.map-3d-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: reveal-up 0.5s var(--ease) both;
+}
+.map-3d-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 0 3px;
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+  flex-wrap: wrap;
+}
+.map-3d-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* Three dots of growing size: the legend for "bigger = more stars" in 20px. */
+.kdot {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-style: normal;
+}
+.kdot em {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: 0 0 6px rgba(70, 227, 255, 0.7);
+}
+.map-3d-listbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--hair);
+  background: rgba(6, 11, 21, 0.5);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+}
+
+@media (max-width: 960px) {
+  .map-switch {
+    order: 2;
+  }
+  .ms-label {
+    display: none;
+  }
 }
 </style>

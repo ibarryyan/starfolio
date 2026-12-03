@@ -212,6 +212,30 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
 
 `topics` 是逗号分隔字符串，前端自行切分。`tags[].count` 在列表响应里固定为 0，标签真实数量请从 `GET /api/tags` 获取。
 
+### `GET /api/repositories/starmap`
+
+3D 星图的节点数据源，供前端星图视图使用。**不分页、不排序**，固定按 `stargazers DESC, id DESC` 取前 `800` 条（上限 `starMapLimit`），返回的是精简字段而非完整仓库对象。
+
+支持的 Query 与 `GET /api/repositories` 的过滤参数一致（`q` / `language` / `tag_id` / `starred` / `category`），忽略 `sort` / `page` / `page_size`。
+
+```json
+{
+  "data": {
+    "nodes": [
+      {
+        "id": 2, "full_name": "golang/go", "name": "go", "owner": "golang",
+        "language": "Go", "category": "backend",
+        "stargazers": 128000, "forks": 19000, "starred": true,
+        "html_url": "https://github.com/golang/go"
+      }
+    ],
+    "limit": 800
+  }
+}
+```
+
+前端约定：`stargazers` 决定节点大小，`category` 决定节点颜色（空 `category` 统一显示为中性灰），`limit` 用于在节点数触顶时提示视图已裁剪。
+
 ### `GET /api/repositories/languages`
 
 当前用户的语言列表，用于筛选侧栏。

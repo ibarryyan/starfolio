@@ -61,6 +61,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/sync/settings", s.requireUser(s.getSyncSettings))
 	mux.Handle("PUT /api/sync/settings", s.requireUser(s.putSyncSettings))
 	mux.Handle("GET /api/repositories", s.requireUser(s.listRepos))
+	mux.Handle("GET /api/repositories/starmap", s.requireUser(s.starMap))
 	mux.Handle("GET /api/repositories/languages", s.requireUser(s.listLanguages))
 	mux.Handle("PATCH /api/repositories/{id}", s.requireUser(s.updateRepo))
 	mux.Handle("DELETE /api/repositories/{id}", s.requireUser(s.deleteRepo))
