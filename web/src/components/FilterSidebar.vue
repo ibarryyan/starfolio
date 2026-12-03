@@ -16,8 +16,9 @@ const props = defineProps({
   remaining: { type: Number, default: 0 },
   aiEnabled: { type: Boolean, default: false },
   classifying: { type: Boolean, default: false },
+  unstarred: { type: Number, default: 0 },
 })
-const emit = defineEmits(['manage-tags', 'classify'])
+const emit = defineEmits(['manage-tags', 'classify', 'purge-unstarred'])
 
 const statusOptions = [
   { value: '', label: '全部仓库' },
@@ -91,8 +92,18 @@ onUnmounted(() => {
           <span class="dot"
             :style="{ background: opt.value === '0' ? 'var(--amber)' : 'var(--cyan)', color: opt.value === '0' ? 'var(--amber)' : 'var(--cyan)' }"></span>
           {{ opt.label }}
+          <span v-if="opt.value === '0' && unstarred" class="count">{{ unstarred }}</span>
         </button>
       </div>
+      <!-- The purge action lives next to the filter it belongs to: it is the
+           only place where "un-starred" is a visible concept. Hidden while the
+           bucket is empty so the sidebar never shows a dead control. -->
+      <button v-if="unstarred" class="purge-btn" @click="emit('purge-unstarred')">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />
+        </svg>
+        清理这 {{ unstarred }} 个
+      </button>
     </section>
 
     <section class="side-block panel" :class="{ collapsed: !sectionOpen('ai') }">

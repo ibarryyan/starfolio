@@ -65,6 +65,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/repositories/languages", s.requireUser(s.listLanguages))
 	mux.Handle("PATCH /api/repositories/{id}", s.requireUser(s.updateRepo))
 	mux.Handle("DELETE /api/repositories/{id}", s.requireUser(s.deleteRepo))
+	mux.Handle("DELETE /api/repositories/unstarred", s.requireUser(s.purgeUnstarred))
 	mux.Handle("PUT /api/repositories/{id}/tags", s.requireUser(s.setRepoTags))
 	mux.Handle("GET /api/repositories/{id}/summary", s.requireUser(s.repoSummary))
 	mux.Handle("POST /api/repositories/ai-classify", s.requireUser(s.classifyRepos))

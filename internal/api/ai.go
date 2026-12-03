@@ -200,11 +200,15 @@ func (s *Server) listCategories(w http.ResponseWriter, r *http.Request) {
 	}
 	remaining, _ := s.Store.CountUncategorized(userID)
 	total, _ := s.Store.CountRepos(userID)
+	// unstarred rides along because this is the SPA's single facets call: the
+	// sidebar needs it to label the purge button and to grey it out at zero.
+	unstarred, _ := s.Store.CountUnstarred(userID)
 	ok(w, map[string]any{
 		"categories":    out,
 		"classified":    classified,
 		"remaining":     remaining,
 		"total":         total,
+		"unstarred":     unstarred,
 		"ai_configured": s.AI.Enabled(),
 	})
 }

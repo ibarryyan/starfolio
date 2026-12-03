@@ -116,6 +116,18 @@ func (s *Server) deleteRepo(w http.ResponseWriter, r *http.Request) {
 	ok(w, map[string]bool{"ok": true})
 }
 
+// purgeUnstarred implements "clear out everything I un-starred on GitHub". The
+// count is returned so the caller can report exactly what went away.
+func (s *Server) purgeUnstarred(w http.ResponseWriter, r *http.Request) {
+	removed, err := s.Store.PurgeUnstarred(sessionFrom(r).User.ID)
+	if err != nil {
+		s.internalErr(w, r, "清理已取消 Star 失败", err)
+		return
+	}
+	s.Log.Info("purge unstarred ok", "removed", removed, "user", sessionFrom(r).User.Login)
+	ok(w, map[string]any{"removed": removed})
+}
+
 func (s *Server) setRepoTags(w http.ResponseWriter, r *http.Request) {
 	id, err := pathID(r, "id")
 	if err != nil {

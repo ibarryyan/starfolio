@@ -274,6 +274,20 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
 { "data": { "ok": true } }
 ```
 
+### `DELETE /api/repositories/unstarred`
+
+**批量清理**：删除当前用户所有 `starred = false`（在 GitHub 上已取消 Star）的本地记录，连同它们的标签关联一起移除。备注、AI 分类随行一起删除，**不可撤销**；GitHub 上不会有任何变化。
+
+```json
+{ "data": { "removed": 8 } }
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `removed` | 本次实际删除的行数；没有可清理的记录时返回 `0`，接口仍为 `200`（可安全重复调用） |
+
+只影响调用者自己的数据。想先确认数量，读 `GET /api/categories` 的 `unstarred` 字段。
+
 ### `PUT /api/repositories/{id}/tags`
 
 **整体替换**该仓库的标签（不是追加）。
@@ -368,6 +382,7 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
     "classified": 20,
     "remaining": 232,
     "total": 252,
+    "unstarred": 8,
     "ai_configured": true
   }
 }
@@ -379,6 +394,7 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
 | `classified` | 已分类的 starred 仓库数 |
 | `remaining` | 尚未分类的 starred 仓库数 |
 | `total` | 该用户全部仓库记录数，**与任何筛选条件无关**；首页统计条用它作分母，避免筛选后出现「已分类 33 / 5」这类错误比值 |
+| `unstarred` | 已被标记为「已取消 Star」的记录数，供侧栏的清理按钮显示数量与启用状态 |
 
 ---
 

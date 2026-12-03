@@ -794,6 +794,31 @@ button.side-title {
   opacity: 0.4;
   cursor: not-allowed;
 }
+/* Destructive bulk action, paired with the "已取消 Star" filter above it. It is
+   only rendered when that bucket is non-empty, so its muted default weight is
+   deliberate: visible, but never louder than the filters. */
+.purge-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 9px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 122, 144, 0.28);
+  border-radius: 6px;
+  background: rgba(255, 122, 144, 0.06);
+  color: var(--red);
+  font: 500 10px/1 var(--mono);
+  letter-spacing: 0.06em;
+  transition:
+    background var(--dur-fast),
+    border-color var(--dur-fast);
+}
+.purge-btn:hover {
+  border-color: var(--red);
+  background: rgba(255, 122, 144, 0.14);
+}
 .category-hint {
   margin: -3px 0 9px;
   font: 400 10px/1.7 var(--mono);

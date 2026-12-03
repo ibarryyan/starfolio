@@ -43,6 +43,9 @@ const languages = ref([])
 const categories = ref([])
 const classifiedCount = ref(0)
 const remainingCount = ref(0)
+// How many local rows are flagged "un-starred on GitHub": the purge button is
+// disabled at zero and its label shows this number.
+const unstarredCount = ref(0)
 const lastSync = ref(null)
 // Filter-independent library size. `total` is the count of the *current filter*,
 // so it must never drive the readout or the sidebar bars.
@@ -219,6 +222,7 @@ async function loadFacets() {
     classifiedCount.value = c.value.classified || 0
     remainingCount.value = c.value.remaining || 0
     libraryCount.value = c.value.total || 0
+    unstarredCount.value = c.value.unstarred || 0
     if (c.value.ai_configured !== undefined) aiConfigured.value = !!c.value.ai_configured
   }
 }
@@ -571,6 +575,29 @@ function deleteRepo(repo) {
     },
   })
 }
+
+function purgeUnstarred() {
+  if (!unstarredCount.value) {
+    notify('没有可清理的已取消 Star 仓库')
+    return
+  }
+  askConfirm({
+    title: '清理已取消 Star 的仓库',
+    message: `将永久删除 ${unstarredCount.value} 个在 GitHub 上已取消 Star 的本地记录，`
+      + '连同它们的标签、备注与 AI 分类一起移除。此操作不可撤销，且不会影响 GitHub 上的任何仓库。',
+    confirmText: `删除 ${unstarredCount.value} 个`,
+    action: async () => {
+      try {
+        const res = await endpoints.purgeUnstarred()
+        // Staying on the "已取消 Star" filter after clearing it would show an
+        // empty page, which reads like the delete failed. Drop back to 全部.
+        if (starred.value === '0') starred.value = ''
+        await refresh()
+        notify(res.removed ? `已删除 ${res.removed} 个已取消 Star 的仓库` : '没有可删除的仓库')
+      } catch (e) { notify(e.message, 'error') }
+    },
+  })
+}
 </script>
 
 <template>
@@ -595,8 +622,9 @@ function deleteRepo(repo) {
       <FilterSidebar v-model:language="language" v-model:tag-id="tagId" v-model:starred="starred"
         v-model:category="category" :languages="languages" :tags="tags" :total="libraryCount"
         :categories="categories" :classified="classifiedCount" :remaining="remainingCount"
-        :ai-enabled="aiConfigured" :classifying="classifying"
-        @manage-tags="openTagDialog(null)" @classify="classifyRepos" />
+        :ai-enabled="aiConfigured" :classifying="classifying" :unstarred="unstarredCount"
+        @manage-tags="openTagDialog(null)" @classify="classifyRepos"
+        @purge-unstarred="purgeUnstarred" />
 
       <section class="content">
         <div class="readout panel">

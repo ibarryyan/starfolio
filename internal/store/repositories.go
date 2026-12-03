@@ -236,6 +236,42 @@ func (s *Store) DeleteRepo(userID, id uint) error {
 	})
 }
 
+// PurgeUnstarred deletes every repository the user has un-starred on GitHub,
+// together with its tag links, and reports how many rows went away. A sync only
+// ever flags such rows; this is the explicit "throw them away" action, so it is
+// permanent locally — GitHub itself is never touched.
+func (s *Store) PurgeUnstarred(userID uint) (int64, error) {
+	var removed int64
+	err := s.DB.Transaction(func(tx *gorm.DB) error {
+		// repository_tags has no cascade, so the links must go first or they
+		// would be left pointing at rows that no longer exist.
+		if err := tx.Exec(`
+			DELETE FROM repository_tags
+			WHERE repository_id IN (
+				SELECT id FROM repositories WHERE user_id = ? AND starred = ?
+			)`, userID, false).Error; err != nil {
+			return err
+		}
+		res := tx.Where("user_id = ? AND starred = ?", userID, false).Delete(&Repository{})
+		if res.Error != nil {
+			return res.Error
+		}
+		removed = res.RowsAffected
+		return nil
+	})
+	return removed, err
+}
+
+// CountUnstarred counts the rows a purge would delete, so the UI can label the
+// button without guessing from the current page.
+func (s *Store) CountUnstarred(userID uint) (int64, error) {
+	var n int64
+	err := s.DB.Model(&Repository{}).
+		Where("user_id = ? AND starred = ?", userID, false).
+		Count(&n).Error
+	return n, err
+}
+
 // GetRepoByFullName loads one row by owner/name. It is used by the trending
 // board, which knows repositories by name rather than by library ID.
 func (s *Store) GetRepoByFullName(userID uint, fullName string) (*Repository, error) {

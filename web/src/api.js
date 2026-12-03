@@ -34,6 +34,7 @@ export const endpoints = {
   patchRepo: (id, payload) =>
     api(`/api/repositories/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteRepo: (id) => api(`/api/repositories/${id}`, { method: 'DELETE' }),
+  purgeUnstarred: () => api('/api/repositories/unstarred', { method: 'DELETE' }),
   setRepoTags: (id, tagIds) =>
     api(`/api/repositories/${id}/tags`, { method: 'PUT', body: JSON.stringify({ tag_ids: tagIds }) }),
   repoSummary: (id) => api(`/api/repositories/${id}/summary`),
