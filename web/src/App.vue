@@ -15,6 +15,7 @@ import NoteDialog from './components/NoteDialog.vue'
 import CategoryDialog from './components/CategoryDialog.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import TrendingBoard from './components/TrendingBoard.vue'
+import YearReportDialog from './components/YearReportDialog.vue'
 
 // ── session ──────────────────────────────────────────────────────────
 const booted = ref(false)
@@ -129,6 +130,7 @@ const tagDialog = ref({ open: false, repo: null })
 const noteDialog = ref({ open: false, repo: null })
 const categoryDialog = ref({ open: false, repo: null })
 const boardOpen = ref(false)
+const reportOpen = ref(false)
 const confirmState = ref({ open: false, title: '', message: '', confirmText: '确认', danger: true, action: null })
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
@@ -330,6 +332,7 @@ function onKeydown(e) {
   else if (noteDialog.value.open) noteDialog.value.open = false
   else if (tagDialog.value.open) tagDialog.value.open = false
   else if (boardOpen.value) boardOpen.value = false
+  else if (reportOpen.value) reportOpen.value = false
   else hideHoverNow()
 }
 
@@ -696,6 +699,13 @@ function purgeUnstarred() {
             </span>
             <span class="ms-label">3D 星图</span>
           </button>
+          <button class="btn btn-sm btn-cyan" @click="reportOpen = true"
+            title="生成今年的收藏统计，可保存成竖版图片分享">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 20V9M10 20V4M16 20v-7M22 20v-3" />
+            </svg>
+            年度报告
+          </button>
           <button class="btn btn-sm btn-cyan" @click="boardOpen = true"
             title="查看 GitHub 今日 / 本周 / 本月 Star 增长榜前十">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -779,6 +789,8 @@ function purgeUnstarred() {
       @cancel="confirmState.open = false" @confirm="runConfirm" />
 
     <TrendingBoard :open="boardOpen" :ai-enabled="aiConfigured" @close="boardOpen = false" @starred="onBoardStar" />
+    <YearReportDialog :open="reportOpen" :user-name="user?.name || user?.login || ''"
+      @close="reportOpen = false" />
 
     <RepoSummaryCard v-if="hover.open && hover.repo" :repo="hover.repo" :rect="hover.rect"
       :ai-enabled="aiConfigured" @enter="keepHover" @leave="onRepoLeave" />
