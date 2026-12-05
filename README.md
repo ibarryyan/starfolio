@@ -7,6 +7,7 @@
 <p><b>把散落在 GitHub 里的 Star，收进一座属于你自己的星图。</b></p>
 
 <a href="https://starfolio.yantongxue.work/"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-starfolio.yantongxue.work-6f5cf0?style=for-the-badge&logo=rocket&logoColor=white" alt="在线体验"></a>
+<a href="https://mp.weixin.qq.com/s/eC5DK7oyix7QU3qNGMjv1w"><img src="https://img.shields.io/badge/%E5%85%AC%E4%BC%97%E5%8F%B7%E9%95%BF%E6%96%87-Star%20%E6%94%92%E4%BA%86%E4%B8%80%E5%A0%86%E6%80%8E%E4%B9%88%E5%8A%9E-07C160?style=for-the-badge&logo=wechat&logoColor=white" alt="公众号长文"></a>
 
 <br>
 
@@ -41,6 +42,7 @@
 - [安全说明](#安全说明)
 - [FAQ](#faq)
 - [关注公众号](#关注公众号)
+  - [相关文章](#相关文章)
 - [License](#license)
 
 ## 在线体验
@@ -333,6 +335,10 @@ find logs/ -name '*.log' -mtime +30 -delete
 <p>项目更新、使用技巧与自托管踩坑记录都会先发在这里；部署或使用中碰到问题，也可以直接在公众号后台留言。</p>
 
 </div>
+
+### 相关文章
+
+- [**Star 攒了一堆，要用的时候一个都找不到**](https://mp.weixin.qq.com/s/eC5DK7oyix7QU3qNGMjv1w) — 这个项目的来龙去脉：2024 年起意、搁置两年、删掉万行重写；顺带把第一次使用、自动同步、AI 简介与分类、Trending 星榜逐项讲了一遍，也写清了什么情况下**不建议**用它
 
 ## License
 
