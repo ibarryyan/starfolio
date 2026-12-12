@@ -14,8 +14,8 @@
 
 **非目标**
 
-- 不做 GitHub 写操作（不代用户 Star / Unstar）
-- 不做团队协作、分享、权限系统
+- 不做 Red Star / Unstar 的批量代操作（Trending 星榜的单次加星是唯一例外，见 §6.2 与 API 文档）
+- 不做团队协作、权限系统、公开主页。分享走**文件离线传递**：导出 `.starfolio.json`，对方自己导入。不做托管分享链接、不做访问控制，理由是那会引入一套账号体系之外的授权模型
 - 不引入缓存、消息队列、服务注册、链路追踪等重型基础设施
 - 不追求多实例水平扩展（SQLite 单文件场景优先）
 
@@ -60,6 +60,7 @@ erDiagram
     USERS ||--o{ TAGS : owns
     USERS ||--o{ SESSIONS : has
     USERS ||--|| SYNC_SETTINGS : "auto sync"
+    USERS ||--o{ IMPORT_BATCHES : "imports"
     REPOSITORIES }o--o{ TAGS : "repository_tags"
     USERS {
         uint id PK
@@ -75,6 +76,8 @@ erDiagram
         string language
         string note
         bool starred
+        string source "github | import"
+        string import_batch
     }
     TAGS {
         uint id PK
@@ -95,6 +98,15 @@ erDiagram
         datetime last_run_at
         string last_status
     }
+    IMPORT_BATCHES {
+        uint id PK
+        uint user_id FK
+        string batch_key UK
+        string source_login
+        int new_count
+        int skipped_count
+        int tag_count
+    }
 ```
 
 设计要点：
@@ -106,6 +118,8 @@ erDiagram
 - 时间统一用 `time.Time`（旧版本混用 `varchar(50)` 字符串和 `bigint`）
 - `SESSIONS.id` 存的是 Cookie 值的 SHA-256，`token` 存加密后的 GitHub token
 - `SYNC_SETTINGS` 以 `user_id` 为主键（每人一行），同时保存开关、间隔与上次运行结果，界面的倒计时与状态徽章都只读这一行，无需额外表
+- `REPOSITORIES.source` 记录这一行是怎么来的（见 §6.2）。**它是安全字段，不是展示字段**：同步与清理都靠它决定能动哪些行
+- `REPOSITORIES.import_batch` 指向 `IMPORT_BATCHES.batch_key`，让「导入的」成为一个可筛选、可整批撤销的集合
 
 ## 5. 认证流程
 
@@ -163,6 +177,35 @@ sequenceDiagram
 
 **失败不自动关闭开关**：token 失效、限流、网络抖动都只写入 `last_status=error` 与 `last_message`，开关保持原状。否则一次临时故障就会让用户以为功能「自己坏了」，还得再回来手动开启。
 
+### 6.2 导入与导出
+
+把一个星集变成可分享的文件，再在另一台实例上重建出来。格式细节见 [API.md](API.md#导入--导出)。
+
+**为什么需要 `source` 字段**：导入的仓库从未被这个账号在 GitHub 上 Star 过。而同步的收尾逻辑是「凡是不在本次拉取结果里的行，标记为已取消 Star」，清理按钮又是「删掉所有已取消 Star 的行」——如果不加区分，用户导入完就等着被下一次同步误标、再被一键清理删光。因此：
+
+| 操作 | 只处理 |
+| --- | --- |
+| 同步标记未 Star | `source = 'github'` |
+| 清理已取消 Star | `source = 'github' AND starred = false` |
+| 导入写入 | `source = 'import'` |
+| 撤销一批导入 | `source = 'import' AND import_batch = ?` |
+
+这条约束在 `SyncRepos` / `PurgeUnstarred` / `CountUnstarred` 三处显式写上，并有专门的测试（`TestSyncDoesNotFlagImportedRows`）守着。`CountUnstarred` 也必须同步改，否则侧栏按钮承诺删除的数量会和实际不符。
+
+**为什么导入的仓库能被同步「认领」**：用户后来真的在 GitHub 上 Star 了某个导入过的仓库，同步会用 `full_name` 找到那条导入行，就地改写成 `source = 'github'`、清空 `import_batch`，而不是插入一条重复行——否则 `(user_id, github_id)` 唯一索引会冲突，或者留下两条同名记录。认领时保留导入带来的标签与备注，这些是用户已经看到并接受的内容。
+
+**为什么导入用合成的负数 `github_id`**：唯一索引要求每行都有 `github_id`，而导入行没有真实的。用 `full_name` 的 FNV 哈希取负号，既避开真实 ID（GitHub ID 恒为正），又保证同一个仓库重复导入能对应同一行。这让重复导入天然幂等。
+
+**为什么先预览再导入**：导入是批量写操作，而删除只能一条条来（除「清理已取消 Star」外没有批量删除）。如果直接导入，用户要用逐条删除来纠正一次错误选择。预览把「新增多少、跳过多少、标签建几个」摆在确认按钮之前，代价是一次额外的请求，收益是不给用户挖坑。
+
+**为什么分享按名称引用标签**：标签 ID 是每个实例私有的。用名称匹配，对方有同名标签就复用、没有就按文件里的颜色新建。同时导出的 `tags` 数组只含真正用到的标签，避免把没用的私有标签一起带出去。
+
+**为什么 `starred_at` 原样搬运**：年度报告按 `starred_at` 划分年份。如果导入时写入「现在」，对方导入一份 2024 年的星单，年度报告会凭空多出几百个「今年收藏」。这是很容易在实现时忽略、但会直接毁掉另一个功能的细节。
+
+**为什么不覆盖已存在的仓库**：对方库里已有的行带着自己的备注、标签、分类，是已经完成的工作。分享文件的作用是「补上你没有的」，不是「用我的覆盖你的」。所以 `skipped` 是正常结果而不是失败。
+
+**为什么导出只给文件、不给 `{data}` 包装**：浏览器要的是可保存的附件，`curl` 用户要的是可重定向的流。这个 handler 自己写 `Content-Disposition`，代价是它不遵守统一响应约定，收益是前后端都不用处理 base64 或 blob 转存。
+
 ## 7. 多用户隔离
 
 所有 `store` 方法的第一个参数都是 `userID`，查询都带 `user_id = ?`：
@@ -202,8 +245,9 @@ sequenceDiagram
 - **换数据库**：在 `store.Open` 增加一个 `gorm.Dialector` 分支即可
 - **换前端**：只要保持 `/api` 契约，`web/` 可以整体替换
 - **加缓存**：在 `api` 与 `store` 之间加一层装饰，不改变 `store` 接口
-- **导出功能**：新增 `GET /api/repositories/export`，复用 `ListRepos`
+- **导出功能**：已实现，见 `store.ExportBundle` 与 §6.2；新增导出字段只需扩 `BundleRepo`
 - **多实例部署**：当前调度器是进程内的，多副本时每个实例都会扫到同一批到期账号。要水平扩展需把 `DueSyncSettings` 改成基于单行 CAS 的抢占（先写 `last_run_at` 再跑），或把调度器单独拆成一个进程
+- **导入格式升级**：`Bundle.Version` 已是显式字段，破坏性变更时递增版本，并在 `Validate` 里按版本分支；低于当前版本的文件可以在导入时补默认值
 
 ## 11. 与旧版本的差异
 

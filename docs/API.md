@@ -187,6 +187,8 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
 | `tag_id` | 空 | 标签 ID，按多对多关联过滤 |
 | `starred` | 空 | 空=全部，`1`=仍 Star，`0`=已取消 Star |
 | `category` | 空 | AI 分类 slug，见 `GET /api/categories` |
+| `source` | 空 | 空=全部，`github`=在 GitHub 真实 Star 的，`import`=从分享文件导入的 |
+| `batch` | 空 | 导入批次 key（见 `GET /api/import/batches`），只看某一次导入带来的仓库 |
 | `sort` | `starred` | `starred`(最近 Star) / `stars`(Star 数) / `recent`(最近更新) / `name` / `category` |
 | `page` | `1` | 页码，从 1 开始 |
 | `page_size` | `20` | 每页条数，最大 100 |
@@ -387,6 +389,8 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
     "remaining": 232,
     "total": 252,
     "unstarred": 8,
+    "imported": 40,
+    "import_batches": 2,
     "ai_configured": true
   }
 }
@@ -398,7 +402,139 @@ GitHub 回调地址，由 OAuth App 配置。**不需要手动调用**。
 | `classified` | 已分类的 starred 仓库数 |
 | `remaining` | 尚未分类的 starred 仓库数 |
 | `total` | 该用户全部仓库记录数，**与任何筛选条件无关**；首页统计条用它作分母，避免筛选后出现「已分类 33 / 5」这类错误比值 |
-| `unstarred` | 已被标记为「已取消 Star」的记录数，供侧栏的清理按钮显示数量与启用状态 |
+| `unstarred` | 已被标记为「已取消 Star」且来源为 GitHub 的记录数，供侧栏的清理按钮显示数量与启用状态。导入行不计入 |
+| `imported` | 来源为导入、且仍在星集里的仓库数。侧栏的「03 · 来源」区块据此决定是否出现 |
+| `import_batches` | 该用户导入过的文件数 |
+
+---
+
+## 导入 / 导出
+
+把星集导出成一个 `.starfolio.json` 文件分享给别人，对方导入后能看到一个独立的「导入的仓库」列表，并且可以整批撤销。
+
+**为什么导入不会破坏你的数据**：导入的仓库带 `source = "import"` 标记，与 GitHub 同步来的行（`source = "github"`）区分开。同步只会把 `source = "github"` 的行标记成「已取消 Star」，一键清理也只删这类行 —— 所以导入的仓库既不会被下一次同步漏掉，也不会被误删。
+
+### `GET /api/repositories/export`
+
+导出当前账号的全部收藏为文件。**响应不是 `{data}` 包装，而是直接的 JSON 文件**（带 `Content-Disposition: attachment`），文件名形如 `starfolio-<login>-2026-12-12.json`。
+
+| Query | 说明 |
+| --- | --- |
+| `notes` | `0` 时不导出个人备注（只分享仓库与标签）；其余值或不传则包含备注 |
+
+```jsonc
+{
+  "format": "starfolio.export",       // 固定值，导入时校验
+  "version": 1,                       // 格式版本，未来不兼容的变更会递增
+  "exported_at": "2026-12-12T10:00:00+08:00",
+  "owner": { "login": "octocat", "name": "The Octocat" },
+  "counts": { "repos": 252, "tags": 8 },   // 仅供参考，导入时以数组为准
+  "tags": [{ "name": "必读源码", "color": "#4ade80" }],
+  "repos": [{
+    "full_name": "golang/go",
+    "name": "go", "owner": "golang",
+    "description": "...", "html_url": "...", "homepage": "",
+    "language": "Go", "topics": "go,language",
+    "stargazers": 128000, "forks": 19000, "open_issues": 0,
+    "is_fork": false, "archived": false,
+    "pushed_at": "2026-11-20T10:00:00Z", "starred_at": "2026-01-02T10:00:00Z",
+    "note": "标准库写法参考",
+    "category": "backend",
+    "tags": ["必读源码"]                 // 按名称引用，不按 ID
+  }]
+}
+```
+
+导出规则：
+
+- 只导出仍在星集里的行（`starred = true`）。已取消 Star 的本地记录不进入分享文件
+- 标签按**名称**引用，不导出 ID —— ID 在对方实例里没有意义
+- `tags` 数组只包含导出仓库真正用到的标签，不会夹带没用上的私有标签
+- **不导出 AI 简介**：它由 README 生成、与用户无关，对方需要的自己生成即可（也省得文件臃肿）
+- `starred_at` 原样导出。年度报告按这个时间统计，导入时若改写成「现在」，对方会凭空多出一整年的收藏记录
+
+### `POST /api/import/preview`
+
+**先看差异，不写库**。强烈建议客户端先调这个，让用户确认后再导入。
+
+请求体（与 `POST /api/import` 相同）：
+
+```json
+{ "payload": { /* 完整的 .starfolio.json 内容 */ }, "note": "可选标记" }
+```
+
+```json
+{ "data": {
+    "owner_login": "octocat",
+    "exported_at": "2026-12-12T10:00:00+08:00",
+    "total": 252,
+    "new": 180,
+    "skipped": 72,
+    "skipped_unstarred": 3,
+    "tags_to_create": ["必读源码", "AI 工具"],
+    "tags_reused": ["前端"]
+} }
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `new` | 会新增的仓库数 |
+| `skipped` | 你库里已有、将被跳过的仓库数（不覆盖你已有的备注与标签） |
+| `skipped_unstarred` | 其中已被标记为「已取消 Star」的数量，前端会提示这一部分 |
+| `tags_to_create` / `tags_reused` | 按名称新建 / 复用你已有的标签 |
+
+**文件格式**：`format` 必须等于 `starfolio.export`，`version` 必须在 `1..当前版本` 之间，否则 `400`。单次最多 5000 个仓库。
+
+### `POST /api/import`
+
+真正写入。请求体同上，`note` 最多 200 字。请求体上限为 **10MB**（其他接口是 1MB，一个真实书库会超过）。
+
+```json
+{ "data": {
+    "batch_key": "d768c689894ba49fb683384c58a1eeac",
+    "new": 180, "skipped": 72, "skipped_unstarred": 3,
+    "tags_created": 2, "tags_reused": 1
+} }
+```
+
+导入行为：
+
+- 你的库里**已存在**的仓库一律跳过，**不覆盖**你自己的备注、标签和分类
+- 新增的仓库带 `source = "import"` 与 `import_batch = batch_key`
+- 标签按名称匹配：已有同名标签就复用（不改颜色），没有就按文件里的颜色新建（非法颜色回退为默认 `#38bdf8`）
+- 带你自己的 `starred_at`，不写成导入时刻
+- 同一个文件重复导入是幂等的：第二次全部 `skipped`，不会产生重复行
+
+**状态码**：`400` 文件格式/版本不对或超限；`409` 同步或另一次导入正在进行；`503` 见下方说明（无）。
+
+### `GET /api/import/batches`
+
+我导入过哪些文件。`remaining` 是该批次里尚未被同步「认领」的仓库数：你在 GitHub 上真 Star 了其中一个，下次同步会把它变成 `source = "github"`，`remaining` 随之减少。
+
+```json
+{ "data": { "items": [{
+    "batch_key": "d768c689894ba49fb683384c58a1eeac",
+    "source_login": "octocat",
+    "exported_at": "2026-12-12T10:00:00+08:00",
+    "note": "来自 octocat 的星单",
+    "new_count": 180, "skipped_count": 72, "tag_count": 2,
+    "created_at": "2026-12-12T10:05:00+08:00",
+    "remaining": 180
+}] } }
+```
+
+### `DELETE /api/import/batches/{batch}`
+
+撤销一整批导入：删除该批次里**仍然**属于导入来源的仓库及其标签关联，然后删除批次记录。
+
+```json
+{ "data": { "removed": 180 } }
+```
+
+- 只删 `source = "import" AND import_batch = 该 key` 的行。你后来在 GitHub 上真 Star 过、被同步认领的行不会删
+- **不可撤销**：如果导入后你给某些行加过备注或改过分类，它们会一起丢失
+- 不影响 GitHub 上的任何东西
+- 批次不存在（或不属于当前用户）返回 `404`；对同一批次重复调用，第二次也是 `404`
 
 ---
 
