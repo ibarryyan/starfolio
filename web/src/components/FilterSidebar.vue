@@ -6,6 +6,7 @@ const language = defineModel('language', { type: String, default: '' })
 const tagId = defineModel('tagId', { type: String, default: '' })
 const starred = defineModel('starred', { type: String, default: '' })
 const category = defineModel('category', { type: String, default: '' })
+const source = defineModel('source', { type: String, default: '' })
 
 const props = defineProps({
   languages: { type: Array, default: () => [] },
@@ -17,6 +18,8 @@ const props = defineProps({
   aiEnabled: { type: Boolean, default: false },
   classifying: { type: Boolean, default: false },
   unstarred: { type: Number, default: 0 },
+  imported: { type: Number, default: 0 },
+  importBatches: { type: Number, default: 0 },
 })
 const emit = defineEmits(['manage-tags', 'classify', 'purge-unstarred'])
 
@@ -25,6 +28,20 @@ const statusOptions = [
   { value: '1', label: '仍在使用' },
   { value: '0', label: '已取消 Star' },
 ]
+
+// Provenance, not state: a repo can be starred and still have arrived through
+// someone's share file. The block only renders once an import exists, so a
+// user who never imported never sees a filter with nothing behind it.
+const sourceOptions = computed(() => {
+  const opts = [
+    { value: '', label: '全部来源' },
+    { value: 'github', label: '我在 GitHub Star 的' },
+  ]
+  if (props.imported) {
+    opts.push({ value: 'import', label: '导入的', count: props.imported })
+  }
+  return opts
+})
 
 // Only categories that actually contain repositories are worth showing.
 const visibleCategories = computed(() => props.categories.filter((c) => c.count > 0))
@@ -37,7 +54,7 @@ const tagMax = computed(() => Math.max(1, ...props.tags.map((t) => t.count)))
 // pushed the first repo card below the fold. They become an accordion at both
 // sizes; status stays open because it is the cheapest way to narrow the list.
 const isMobile = ref(false)
-const openSections = ref({ status: true, ai: true, languages: false, tags: false })
+const openSections = ref({ status: true, ai: true, source: true, languages: false, tags: false })
 
 // On phones even one expanded list eats the whole first screen, so only status
 // stays open there; on tablets status + categories fit above the fold.
@@ -49,7 +66,7 @@ function syncPhone() {
 // Folding on a wide screen is a manual, remembered action. All four blocks fold
 // there — the two long lists are the usual targets, but collapsing a block you
 // are not using should never be a dead end.
-const FOLDABLE = ['status', 'ai', 'languages', 'tags']
+const FOLDABLE = ['status', 'ai', 'source', 'languages', 'tags']
 const FOLD_KEY = 'starfolio.sidebar.folded'
 const SECTION_NAMES = FOLDABLE
 
@@ -112,6 +129,7 @@ const activeHint = computed(() => ({
   tags: props.tags.find((t) => String(t.id) === tagId.value)?.name || '',
   // "全部仓库" is the unfiltered state; echoing it would just be noise.
   status: starred.value ? (statusOptions.find((o) => o.value === starred.value)?.label || '') : '',
+  source: source.value ? (sourceOptions.find((o) => o.value === source.value)?.label || '') : '',
 }))
 
 let mq
@@ -206,12 +224,36 @@ onUnmounted(() => {
       </div>
     </section>
 
+    <section v-if="imported" class="side-block panel"
+      :class="{ collapsed: !sectionOpen('source'), foldable: canFold('source') }">
+      <div class="side-title" :class="{ tappable: canFold('source') }"
+        :role="canFold('source') ? 'button' : null" :tabindex="canFold('source') ? 0 : null"
+        :aria-expanded="canFold('source') ? sectionOpen('source') : null"
+        @click="toggle('source')" @keydown="onTitleKey($event, 'source')">
+        <span class="label">03 · 来源</span>
+        <span v-if="!sectionOpen('source') && activeHint.source" class="fold-hint"
+          :title="activeHint.source">{{ activeHint.source }}</span>
+        <span class="mono" style="font-size: 10.5px; color: var(--faint)">{{ importBatches }}</span>
+        <svg v-if="canFold('source')" class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9" /></svg>
+      </div>
+      <div class="filter-list">
+        <button v-for="opt in sourceOptions" :key="opt.value" class="filter-item"
+          :class="{ active: source === opt.value }" @click="source = source === opt.value ? '' : opt.value">
+          <span class="dot"
+            :style="{ background: opt.value === 'import' ? 'var(--amber)' : 'var(--cyan)', color: opt.value === 'import' ? 'var(--amber)' : 'var(--cyan)' }"></span>
+          {{ opt.label }}
+          <span v-if="opt.count" class="count">{{ opt.count }}</span>
+        </button>
+      </div>
+    </section>
+
     <section class="side-block panel" :class="{ collapsed: !sectionOpen('languages'), foldable: canFold('languages') }">
       <div class="side-title" :class="{ tappable: canFold('languages') }"
         :role="canFold('languages') ? 'button' : null" :tabindex="canFold('languages') ? 0 : null"
         :aria-expanded="canFold('languages') ? sectionOpen('languages') : null"
         @click="toggle('languages')" @keydown="onTitleKey($event, 'languages')">
-        <span class="label">03 · languages</span>
+        <span class="label">04 · languages</span>
         <span v-if="!sectionOpen('languages') && activeHint.languages" class="fold-hint"
           :title="activeHint.languages">{{ activeHint.languages }}</span>
         <span class="mono" style="font-size: 10.5px; color: var(--faint)">{{ languages.length }}</span>
@@ -233,7 +275,7 @@ onUnmounted(() => {
         :role="canFold('tags') ? 'button' : null" :tabindex="canFold('tags') ? 0 : null"
         :aria-expanded="canFold('tags') ? sectionOpen('tags') : null"
         @click="toggle('tags')" @keydown="onTitleKey($event, 'tags')">
-        <span class="label">04 · tags</span>
+        <span class="label">05 · tags</span>
         <span v-if="!sectionOpen('tags') && activeHint.tags" class="fold-hint" :title="activeHint.tags">{{ activeHint.tags }}</span>
         <button class="icon-btn" style="width: 24px; height: 24px" title="管理标签" @click.stop="emit('manage-tags')">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

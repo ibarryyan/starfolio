@@ -60,4 +60,15 @@ export const endpoints = {
   createTag: (name, color) =>
     api('/api/tags', { method: 'POST', body: JSON.stringify({ name, color }) }),
   deleteTag: (id) => api(`/api/tags/${id}`, { method: 'DELETE' }),
+
+  // Export returns a file, not a {data} envelope, so it bypasses api() and lets
+  // the browser handle the download from a plain navigation to this URL.
+  exportURL: (includeNotes = true) =>
+    BASE + '/api/repositories/export' + (includeNotes ? '' : '?notes=0'),
+  previewImport: (payload, note = '') =>
+    api('/api/import/preview', { method: 'POST', body: JSON.stringify({ payload, note }) }),
+  importRepos: (payload, note = '') =>
+    api('/api/import', { method: 'POST', body: JSON.stringify({ payload, note }) }),
+  importBatches: () => api('/api/import/batches'),
+  undoImport: (batchKey) => api(`/api/import/batches/${encodeURIComponent(batchKey)}`, { method: 'DELETE' }),
 }

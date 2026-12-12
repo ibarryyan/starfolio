@@ -16,6 +16,9 @@ import CategoryDialog from './components/CategoryDialog.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import TrendingBoard from './components/TrendingBoard.vue'
 import YearReportDialog from './components/YearReportDialog.vue'
+import DataMenu from './components/DataMenu.vue'
+import ImportDialog from './components/ImportDialog.vue'
+import ImportBatchPanel from './components/ImportBatchPanel.vue'
 
 // ── session ──────────────────────────────────────────────────────────
 const booted = ref(false)
@@ -33,6 +36,10 @@ const language = ref('')
 const tagId = ref('')
 const starred = ref('')
 const category = ref('')
+// Provenance filter: '' / 'github' / 'import'. Imported rows are a view of the
+// same library, not a separate list, so this narrows the normal query.
+const source = ref('')
+const batchKey = ref('')
 const sort = ref('starred')
 const page = ref(1)
 const pageSize = 20
@@ -47,6 +54,10 @@ const remainingCount = ref(0)
 // How many local rows are flagged "un-starred on GitHub": the purge button is
 // disabled at zero and its label shows this number.
 const unstarredCount = ref(0)
+// How much of the library arrived through a share file, plus how many imports
+// were made. Both come from the facets call, so no extra request.
+const importedCount = ref(0)
+const importBatchCount = ref(0)
 const lastSync = ref(null)
 // Filter-independent library size. `total` is the count of the *current filter*,
 // so it must never drive the readout or the sidebar bars.
@@ -94,7 +105,8 @@ async function loadMap() {
   try {
     const data = await endpoints.starMap({
       q: q.value, language: language.value, tag_id: tagId.value,
-      starred: starred.value, category: category.value,
+      starred: starred.value, category: category.value, source: source.value,
+      batch: batchKey.value,
     })
     if (seq !== mapReq) return // a newer filter change already won
     mapNodes.value = data.nodes || []
@@ -131,6 +143,8 @@ const noteDialog = ref({ open: false, repo: null })
 const categoryDialog = ref({ open: false, repo: null })
 const boardOpen = ref(false)
 const reportOpen = ref(false)
+const importOpen = ref(false)
+const batchesOpen = ref(false)
 // The yearly report is an operator-gated feature: the flag comes from the
 // server so a config change takes effect without rebuilding the SPA.
 const yearReportEnabled = ref(false)
@@ -152,6 +166,8 @@ const activeFilters = computed(() => {
     out.push({ key: 'tag', label: t ? `标签「${t.name}」` : '标签' })
   }
   if (starred.value) out.push({ key: 'starred', label: starred.value === '0' ? '已取消 Star' : '仍在使用' })
+  if (source.value) out.push({ key: 'source', label: source.value === 'import' ? '导入的仓库' : '我在 GitHub Star 的' })
+  if (batchKey.value) out.push({ key: 'batch', label: '某一批导入' })
   return out
 })
 const hasFilters = computed(() => activeFilters.value.length > 0)
@@ -166,6 +182,8 @@ function clearFilters() {
   language.value = ''
   tagId.value = ''
   starred.value = ''
+  source.value = ''
+  batchKey.value = ''
 }
 function clearOne(key) {
   if (key === 'q') q.value = ''
@@ -173,6 +191,8 @@ function clearOne(key) {
   else if (key === 'language') language.value = ''
   else if (key === 'tag') tagId.value = ''
   else if (key === 'starred') starred.value = ''
+  else if (key === 'source') source.value = ''
+  else if (key === 'batch') batchKey.value = ''
 }
 const pageList = computed(() => {
   const pages = []
@@ -205,7 +225,8 @@ async function loadRepos() {
   try {
     const data = await endpoints.repos({
       q: q.value, language: language.value, tag_id: tagId.value,
-      starred: starred.value, category: category.value, sort: sort.value,
+      starred: starred.value, category: category.value, source: source.value,
+      batch: batchKey.value, sort: sort.value,
       page: page.value, page_size: pageSize,
     })
     repos.value = data.items || []
@@ -229,6 +250,8 @@ async function loadFacets() {
     remainingCount.value = c.value.remaining || 0
     libraryCount.value = c.value.total || 0
     unstarredCount.value = c.value.unstarred || 0
+    importedCount.value = c.value.imported || 0
+    importBatchCount.value = c.value.import_batches || 0
     if (c.value.ai_configured !== undefined) aiConfigured.value = !!c.value.ai_configured
   }
 }
@@ -339,6 +362,8 @@ function onKeydown(e) {
   else if (tagDialog.value.open) tagDialog.value.open = false
   else if (boardOpen.value) boardOpen.value = false
   else if (reportOpen.value) reportOpen.value = false
+  else if (importOpen.value) importOpen.value = false
+  else if (batchesOpen.value) batchesOpen.value = false
   else hideHoverNow()
 }
 
@@ -362,7 +387,7 @@ onUnmounted(() => {
 })
 
 let debounce
-watch([q, language, tagId, starred, category, sort], () => {
+watch([q, language, tagId, starred, category, source, batchKey, sort], () => {
   page.value = 1
   clearTimeout(debounce)
   debounce = setTimeout(loadRepos, 250)
@@ -607,6 +632,28 @@ function purgeUnstarred() {
     },
   })
 }
+
+// ── import / export ──────────────────────────────────────────────────
+function onImported(result) {
+  // A fresh import changes the list, the facets and the "来源" block at once.
+  refresh()
+  notify(`已导入 ${result.new} 个仓库${result.tags_created ? `，新建 ${result.tags_created} 个标签` : ''}`)
+}
+
+function viewBatch(batch) {
+  // Narrow the list to one import and close the panel, so the user lands on the
+  // rows they just asked about instead of a dialog covering them.
+  source.value = 'import'
+  batchKey.value = batch.batch_key
+  batchesOpen.value = false
+}
+
+function onImportUndone(res) {
+  if (batchKey.value) batchKey.value = ''
+  if (source.value === 'import' && !res.removed) source.value = ''
+  refresh()
+  notify(res.removed ? `已撤销该次导入，删除 ${res.removed} 个仓库` : '这批导入已无记录可撤销')
+}
 </script>
 
 <template>
@@ -629,9 +676,10 @@ function purgeUnstarred() {
 
     <main class="app-main">
       <FilterSidebar v-model:language="language" v-model:tag-id="tagId" v-model:starred="starred"
-        v-model:category="category" :languages="languages" :tags="tags" :total="libraryCount"
-        :categories="categories" :classified="classifiedCount" :remaining="remainingCount"
-        :ai-enabled="aiConfigured" :classifying="classifying" :unstarred="unstarredCount"
+        v-model:category="category" v-model:source="source" :languages="languages" :tags="tags"
+        :total="libraryCount" :categories="categories" :classified="classifiedCount"
+        :remaining="remainingCount" :ai-enabled="aiConfigured" :classifying="classifying"
+        :unstarred="unstarredCount" :imported="importedCount" :import-batches="importBatchCount"
         @manage-tags="openTagDialog(null)" @classify="classifyRepos"
         @purge-unstarred="purgeUnstarred" />
 
@@ -705,6 +753,8 @@ function purgeUnstarred() {
             </span>
             <span class="ms-label">3D 星图</span>
           </button>
+          <DataMenu :batches="importBatchCount" :imported="importedCount"
+            @import="importOpen = true" @batches="batchesOpen = true" />
           <button v-if="yearReportEnabled" class="btn btn-sm btn-cyan" @click="reportOpen = true"
             title="生成今年的收藏统计，可保存成竖版图片分享">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -797,6 +847,11 @@ function purgeUnstarred() {
     <TrendingBoard :open="boardOpen" :ai-enabled="aiConfigured" @close="boardOpen = false" @starred="onBoardStar" />
     <YearReportDialog :open="reportOpen" :user-name="user?.name || user?.login || ''"
       :site-url="siteURL" @close="reportOpen = false" />
+
+    <ImportDialog :open="importOpen" :user-name="user?.name || user?.login || ''"
+      @close="importOpen = false" @imported="onImported" />
+    <ImportBatchPanel :open="batchesOpen" @close="batchesOpen = false"
+      @view-batch="viewBatch" @changed="onImportUndone" />
 
     <RepoSummaryCard v-if="hover.open && hover.repo" :repo="hover.repo" :rect="hover.rect"
       :ai-enabled="aiConfigured" @enter="keepHover" @leave="onRepoLeave" />
