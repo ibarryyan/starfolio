@@ -7,12 +7,30 @@ import (
 	"gorm.io/gorm"
 )
 
-// repoColumns are the fields owned by GitHub. User-owned fields (note, tags,
-// starred) are deliberately handled separately so a sync never loses them.
+// repoColumns are the fields owned by GitHub. User-owned fields (note, tags)
+// are deliberately handled separately so a sync never loses them.
+//
+// "starred" belongs here even though it reads like local state: a repo that
+// shows up in a sync is starred on GitHub right now, so an existing row must be
+// flipped back to true. Without it a repo that was un-starred and starred again
+// stays flagged false and the purge button would delete it.
 var repoColumns = []string{
 	"full_name", "name", "owner", "description", "html_url", "homepage",
 	"language", "topics", "stargazers", "forks", "open_issues",
 	"is_fork", "archived", "pushed_at", "starred_at", "starred",
+}
+
+// githubFields is the map form of repoColumns, used when a row has to be
+// rewritten together with its provenance columns (see the import claim below).
+func githubFields(in Repository) map[string]any {
+	return map[string]any{
+		"full_name": in.FullName, "name": in.Name, "owner": in.Owner,
+		"description": in.Description, "html_url": in.HTMLURL, "homepage": in.Homepage,
+		"language": in.Language, "topics": in.Topics,
+		"stargazers": in.Stargazers, "forks": in.Forks, "open_issues": in.OpenIssues,
+		"is_fork": in.IsFork, "archived": in.Archived,
+		"pushed_at": in.PushedAt, "starred_at": in.StarredAt,
+	}
 }
 
 // SyncResult describes what a sync run did.
@@ -25,6 +43,12 @@ type SyncResult struct {
 
 // SyncRepos upserts a full page set of stars and flags repos that are no
 // longer starred on GitHub. It never deletes user data.
+//
+// Only rows owned by GitHub are considered: an import brought repos that were
+// never starred on this account, and a pull that does not see them must not
+// label them "un-starred" — that would put them one click away from the purge
+// button. When the user later stars an imported repo for real, the imported row
+// is claimed instead of duplicated, so its tags and note survive.
 func (s *Store) SyncRepos(userID uint, repos []Repository) (SyncResult, error) {
 	var result SyncResult
 	githubIDs := make([]int64, 0, len(repos))
@@ -33,6 +57,8 @@ func (s *Store) SyncRepos(userID uint, repos []Repository) (SyncResult, error) {
 		for _, incoming := range repos {
 			incoming.UserID = userID
 			incoming.Starred = true
+			incoming.Source = SourceGitHub
+			incoming.ImportBatch = ""
 			incoming.Tags = nil
 			githubIDs = append(githubIDs, incoming.GithubID)
 
@@ -40,6 +66,12 @@ func (s *Store) SyncRepos(userID uint, repos []Repository) (SyncResult, error) {
 			err := tx.Where("user_id = ? AND github_id = ?", userID, incoming.GithubID).First(&existing).Error
 			switch {
 			case errors.Is(err, gorm.ErrRecordNotFound):
+				if claimed, err := s.claimImported(tx, userID, incoming); err != nil {
+					return err
+				} else if claimed {
+					result.Updated++
+					continue
+				}
 				if err := tx.Create(&incoming).Error; err != nil {
 					return err
 				}
@@ -56,7 +88,8 @@ func (s *Store) SyncRepos(userID uint, repos []Repository) (SyncResult, error) {
 
 		if len(githubIDs) > 0 {
 			res := tx.Model(&Repository{}).
-				Where("user_id = ? AND starred = ? AND github_id NOT IN ?", userID, true, githubIDs).
+				Where("user_id = ? AND source = ? AND starred = ? AND github_id NOT IN ?",
+					userID, SourceGitHub, true, githubIDs).
 				Update("starred", false)
 			if res.Error != nil {
 				return res.Error
@@ -70,6 +103,29 @@ func (s *Store) SyncRepos(userID uint, repos []Repository) (SyncResult, error) {
 	return result, err
 }
 
+// claimImported turns an imported row for the same repository into a GitHub row
+// instead of leaving a duplicate behind once the user actually stars it. It
+// reports whether a row was claimed.
+func (s *Store) claimImported(tx *gorm.DB, userID uint, incoming Repository) (bool, error) {
+	var imported Repository
+	err := tx.Where("user_id = ? AND source = ? AND full_name = ?",
+		userID, SourceImport, incoming.FullName).First(&imported).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	updates := githubFields(incoming)
+	updates["github_id"] = incoming.GithubID
+	updates["source"] = SourceGitHub
+	updates["import_batch"] = ""
+	updates["starred"] = true
+	return true, tx.Model(&Repository{}).Where("id = ? AND user_id = ?", imported.ID, userID).
+		Updates(updates).Error
+}
+
 // RepoFilter is the whitelisted set of list/search options.
 type RepoFilter struct {
 	Q        string
@@ -77,6 +133,8 @@ type RepoFilter struct {
 	TagID    uint
 	Starred  string // "", "1" or "0"
 	Category string // fixed AI category slug, "" for all
+	Source   string // "", SourceGitHub or SourceImport
+	Batch    string // import batch key, "" for all
 	Sort     string
 	Page     int
 	PageSize int
@@ -107,6 +165,12 @@ func (s *Store) filteredRepoQuery(userID uint, f RepoFilter) *gorm.DB {
 	}
 	if f.Category != "" {
 		q = q.Where("category = ?", f.Category)
+	}
+	if f.Source == SourceGitHub || f.Source == SourceImport {
+		q = q.Where("source = ?", f.Source)
+	}
+	if f.Batch != "" {
+		q = q.Where("import_batch = ?", f.Batch)
 	}
 	if f.Starred == "1" {
 		q = q.Where("starred = ?", true)
@@ -240,6 +304,11 @@ func (s *Store) DeleteRepo(userID, id uint) error {
 // together with its tag links, and reports how many rows went away. A sync only
 // ever flags such rows; this is the explicit "throw them away" action, so it is
 // permanent locally — GitHub itself is never touched.
+//
+// Imported rows are excluded twice over: they are never flagged by a sync, and
+// this statement additionally pins source = github. A row that came from a
+// shared file was never starred by this account, so "clear my un-starred repos"
+// must not be able to delete it by accident.
 func (s *Store) PurgeUnstarred(userID uint) (int64, error) {
 	var removed int64
 	err := s.DB.Transaction(func(tx *gorm.DB) error {
@@ -248,11 +317,12 @@ func (s *Store) PurgeUnstarred(userID uint) (int64, error) {
 		if err := tx.Exec(`
 			DELETE FROM repository_tags
 			WHERE repository_id IN (
-				SELECT id FROM repositories WHERE user_id = ? AND starred = ?
-			)`, userID, false).Error; err != nil {
+				SELECT id FROM repositories WHERE user_id = ? AND source = ? AND starred = ?
+			)`, userID, SourceGitHub, false).Error; err != nil {
 			return err
 		}
-		res := tx.Where("user_id = ? AND starred = ?", userID, false).Delete(&Repository{})
+		res := tx.Where("user_id = ? AND source = ? AND starred = ?", userID, SourceGitHub, false).
+			Delete(&Repository{})
 		if res.Error != nil {
 			return res.Error
 		}
@@ -263,11 +333,12 @@ func (s *Store) PurgeUnstarred(userID uint) (int64, error) {
 }
 
 // CountUnstarred counts the rows a purge would delete, so the UI can label the
-// button without guessing from the current page.
+// button without guessing from the current page. It must match the purge's
+// filter exactly, or the button would promise to delete more than it does.
 func (s *Store) CountUnstarred(userID uint) (int64, error) {
 	var n int64
 	err := s.DB.Model(&Repository{}).
-		Where("user_id = ? AND starred = ?", userID, false).
+		Where("user_id = ? AND source = ? AND starred = ?", userID, SourceGitHub, false).
 		Count(&n).Error
 	return n, err
 }
@@ -332,6 +403,16 @@ func (s *Store) ReposForClassification(userID uint, onlyUncategorized bool, limi
 func (s *Store) CountRepos(userID uint) (int64, error) {
 	var n int64
 	err := s.DB.Model(&Repository{}).Where("user_id = ?", userID).Count(&n).Error
+	return n, err
+}
+
+// CountReposBySource counts rows of one provenance, so the sidebar can label
+// "imported" without reading the whole list.
+func (s *Store) CountReposBySource(userID uint, source string) (int64, error) {
+	var n int64
+	err := s.DB.Model(&Repository{}).
+		Where("user_id = ? AND source = ? AND starred = ?", userID, source, true).
+		Count(&n).Error
 	return n, err
 }
 

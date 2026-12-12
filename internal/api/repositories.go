@@ -24,8 +24,8 @@ func (s *Server) listRepos(w http.ResponseWriter, r *http.Request) {
 	}
 	f := store.RepoFilter{
 		Q: q.Get("q"), Language: q.Get("language"), Starred: q.Get("starred"),
-		Category: q.Get("category"),
-		Sort:     q.Get("sort"), Page: page, PageSize: size,
+		Category: q.Get("category"), Source: q.Get("source"), Batch: q.Get("batch"),
+		Sort: q.Get("sort"), Page: page, PageSize: size,
 		TagID: uint(intParam(q.Get("tag_id"), 0)),
 	}
 	repos, total, err := s.Store.ListRepos(sessionFrom(r).User.ID, f)
@@ -44,7 +44,8 @@ func (s *Server) starMap(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := store.RepoFilter{
 		Q: q.Get("q"), Language: q.Get("language"), Starred: q.Get("starred"),
-		Category: q.Get("category"), TagID: uint(intParam(q.Get("tag_id"), 0)),
+		Category: q.Get("category"), Source: q.Get("source"), Batch: q.Get("batch"),
+		TagID: uint(intParam(q.Get("tag_id"), 0)),
 	}
 	nodes, err := s.Store.StarMap(sessionFrom(r).User.ID, f, starMapLimit)
 	if err != nil {

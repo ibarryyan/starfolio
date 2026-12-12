@@ -203,13 +203,20 @@ func (s *Server) listCategories(w http.ResponseWriter, r *http.Request) {
 	// unstarred rides along because this is the SPA's single facets call: the
 	// sidebar needs it to label the purge button and to grey it out at zero.
 	unstarred, _ := s.Store.CountUnstarred(userID)
+	// Counts for the "来源" block: the import block only renders when there is
+	// at least one batch, and the imported row count tells the user how much of
+	// their library arrived that way.
+	imported, _ := s.Store.CountReposBySource(userID, store.SourceImport)
+	batches, _ := s.Store.CountImportBatches(userID)
 	ok(w, map[string]any{
-		"categories":    out,
-		"classified":    classified,
-		"remaining":     remaining,
-		"total":         total,
-		"unstarred":     unstarred,
-		"ai_configured": s.AI.Enabled(),
+		"categories":     out,
+		"classified":     classified,
+		"remaining":      remaining,
+		"total":          total,
+		"unstarred":      unstarred,
+		"imported":       imported,
+		"import_batches": batches,
+		"ai_configured":  s.AI.Enabled(),
 	})
 }
 

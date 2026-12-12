@@ -2,6 +2,15 @@ package store
 
 import "time"
 
+// Where a repository row came from. The distinction is load-bearing rather than
+// cosmetic: a sync only ever flags rows it owns as un-starred, so a row that
+// arrived through someone else's export must never be swept away by the next
+// GitHub pull or by the "clear un-starred" button.
+const (
+	SourceGitHub = "github" // mirrors a real GitHub star
+	SourceImport = "import" // came from a shared .starfolio.json file
+)
+
 // User is a GitHub account that has logged in at least once.
 type User struct {
 	ID        uint      `gorm:"primaryKey" json:"id"`
@@ -38,12 +47,36 @@ type Repository struct {
 	Note        string     `gorm:"type:text" json:"note"`
 	// Category is a fixed-set AI label (slug). Empty means "not classified".
 	Category string `gorm:"size:40;index" json:"category"`
+	// Source marks who owns this row's presence: a live GitHub star, or a repo
+	// that arrived from an imported file. Sync and the un-starred purge only
+	// touch SourceGitHub rows.
+	Source string `gorm:"size:16;default:github;index" json:"source"`
+	// ImportBatch is the key of the ImportBatch this row arrived with, empty
+	// for GitHub rows. It lets the UI list "imported from octocat" and undo a
+	// whole import in one action.
+	ImportBatch string `gorm:"size:64;index" json:"import_batch"`
 	// AISummary caches the JSON summary generated from the README.
 	AISummary   string     `gorm:"type:text" json:"ai_summary"`
 	AISummaryAt *time.Time `json:"ai_summary_at"`
 	Tags        []Tag      `gorm:"many2many:repository_tags" json:"tags"`
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+// ImportBatch records one import so the user can see what arrived, from whom
+// and when — and undo it wholesale if it was the wrong file.
+type ImportBatch struct {
+	ID       uint   `gorm:"primaryKey" json:"id"`
+	UserID   uint   `gorm:"index;not null" json:"user_id"`
+	BatchKey string `gorm:"size:64;uniqueIndex;not null" json:"batch_key"`
+	// SourceLogin is the exporter's GitHub login, copied from the file.
+	SourceLogin  string     `gorm:"size:100" json:"source_login"`
+	ExportedAt   *time.Time `json:"exported_at"`
+	Note         string     `gorm:"type:text" json:"note"`
+	NewCount     int        `json:"new_count"`
+	SkippedCount int        `json:"skipped_count"`
+	TagCount     int        `json:"tag_count"`
+	CreatedAt    time.Time  `json:"created_at"`
 }
 
 // RepoSummary caches an AI summary per repository, shared by every user: the
