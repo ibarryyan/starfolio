@@ -8,6 +8,7 @@
 
 <a href="https://starfolio.yantongxue.work/"><img src="https://img.shields.io/badge/%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C-starfolio.yantongxue.work-6f5cf0?style=for-the-badge&logo=rocket&logoColor=white" alt="在线体验"></a>
 <a href="https://mp.weixin.qq.com/s/eC5DK7oyix7QU3qNGMjv1w"><img src="https://img.shields.io/badge/%E5%85%AC%E4%BC%97%E5%8F%B7%E9%95%BF%E6%96%87-Star%20%E6%94%92%E4%BA%86%E4%B8%80%E5%A0%86%E6%80%8E%E4%B9%88%E5%8A%9E-07C160?style=for-the-badge&logo=wechat&logoColor=white" alt="公众号长文"></a>
+<a href="https://mp.weixin.qq.com/s/UFaiwHpVg0gyTovUtSwe4Q"><img src="https://img.shields.io/badge/%E5%85%AC%E4%BC%97%E5%8F%B7%E6%96%87%E7%AB%A0-%E5%B9%B4%E5%BA%A6%E6%8A%A5%E5%91%8A-07C160?style=for-the-badge&logo=wechat&logoColor=white" alt="年度报告文章"></a>
 
 <br>
 
@@ -359,6 +360,7 @@ find logs/ -name '*.log' -mtime +30 -delete
 ### 相关文章
 
 - [**Star 攒了一堆，要用的时候一个都找不到**](https://mp.weixin.qq.com/s/eC5DK7oyix7QU3qNGMjv1w) — 这个项目的来龙去脉：2024 年起意、搁置两年、删掉万行重写；顺带把第一次使用、自动同步、AI 简介与分类、Trending 星榜逐项讲了一遍，也写清了什么情况下**不建议**用它
+- [**Star 攒了一年，可以生成一张卡片了**](https://mp.weixin.qq.com/s/UFaiwHpVg0gyTovUtSwe4Q) — 年度报告与 3D 星图的用法介绍：报告在哪打开、卡片上有什么、五个容易看错的地方（「其他」不等于未分类、语言条按第一名归一、取消 Star 的说明等），以及星图怎么配色、多大、能画多少个
 
 ## License
 
